@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a5a4c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Davan venta">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icono-192.png">
+<title>Davan venta</title>
+<style>
+  /* Una pantalla de trabajo: buscar a la izquierda, el ticket fijo a la derecha, lo de hoy debajo. Todo color sale de estas fichas. */
+  :root { --fondo:#f1f4f2; --tarjeta:#ffffff; --campo:#ffffff; --tinta:#1c2622; --suave:#586861; --linea:#d3dcd7; --cab:#2a5a4c; --sobre-cab:#ffffff;
+          --verde:#2a5a4c; --sobre-verde:#ffffff; --verde2:#dfece6; --foco:#8fc2ae;
+          --rojo:#ad2a21; --rojo2:#fbeae8; --rojo-b:#e3b6b1; --ambar:#7d5200; --ambar2:#fdf1d3; --ambar-b:#e2c67c; --azul:#1d4f7a; --azul2:#e4eef7; --azul-b:#b5cde2;
+          --aviso-bg:#1c2622; --aviso-fg:#ffffff; --velo:rgba(20,28,25,.45);
+          --letra:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+          --fondo:#101614; --tarjeta:#18211e; --campo:#111917; --tinta:#e4ece8; --suave:#9db0a8; --linea:#2b3a34; --cab:#1d4439; --sobre-cab:#f2f7f5;
+          --verde:#3b8b74; --sobre-verde:#ffffff; --verde2:#1e3a31; --foco:#4fa98e;
+          --rojo:#f29289; --rojo2:#3a1d1a; --rojo-b:#6a332e; --ambar:#efc462; --ambar2:#372c10; --ambar-b:#6b5620; --azul:#93c3ec; --azul2:#16283a; --azul-b:#2d4a66;
+          --aviso-bg:#e4ece8; --aviso-fg:#101614; --velo:rgba(0,0,0,.6); color-scheme: dark } }
+  :root[data-theme="dark"] {
+          --fondo:#101614; --tarjeta:#18211e; --campo:#111917; --tinta:#e4ece8; --suave:#9db0a8; --linea:#2b3a34; --cab:#1d4439; --sobre-cab:#f2f7f5;
+          --verde:#3b8b74; --sobre-verde:#ffffff; --verde2:#1e3a31; --foco:#4fa98e;
+          --rojo:#f29289; --rojo2:#3a1d1a; --rojo-b:#6a332e; --ambar:#efc462; --ambar2:#372c10; --ambar-b:#6b5620; --azul:#93c3ec; --azul2:#16283a; --azul-b:#2d4a66;
+          --aviso-bg:#e4ece8; --aviso-fg:#101614; --velo:rgba(0,0,0,.6); color-scheme: dark }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--fondo); color:var(--tinta); font:17px/1.35 var(--letra); -webkit-text-size-adjust:100%; }
+  body { padding-bottom:calc(72px + env(safe-area-inset-bottom, 0px)); }
+  body::before { content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:10; background:var(--cab); }
+  .oculto { display:none !important; }
+  header { position:sticky; top:env(safe-area-inset-top, 0px); z-index:3; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding-block:10px;
+           padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); background:var(--cab); color:var(--sobre-cab); }
+  header .tienda { font-size:19px; font-weight:700; }
+  header button { min-height:38px; padding:6px 12px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.4); color:var(--sobre-cab); font-weight:600; }
+  header .dato { font-size:14px; opacity:.96; }
+  header .hueco { flex:1; }
+  .punto { display:inline-block; width:11px; height:11px; border-radius:50%; background:#7bd389; margin-right:6px; vertical-align:middle; }
+  .punto.sin { background:#ff8a80; }
+  main { padding-block:12px 24px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); max-width:1240px; margin:0 auto; }
+  h1 { font-size:24px; margin:8px 0 12px; text-wrap:balance; }
+  h2 { font-size:14px; letter-spacing:.05em; text-transform:uppercase; color:var(--suave); margin:18px 0 8px; }
+  .tarjeta { background:var(--tarjeta); border:1px solid var(--linea); border-radius:12px; padding:14px; }
+  label { display:block; font-size:14px; color:var(--suave); margin:10px 0 4px; }
+  input, select, button, textarea { font:inherit; color:inherit; }
+  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=search], select {
+    width:100%; padding:11px 12px; border:1px solid var(--linea); border-radius:10px; background:var(--campo); min-height:48px; }
+  input:focus, select:focus, button:focus-visible { outline:3px solid var(--foco); outline-offset:1px; }
+  button { min-height:48px; padding:10px 16px; border-radius:10px; border:1px solid var(--linea); background:var(--tarjeta); font-weight:600; cursor:pointer; }
+  button.primario { background:var(--verde); border-color:var(--verde); color:var(--sobre-verde); }
+  button.grande { width:100%; min-height:58px; font-size:20px; }
+  button.peligro { color:var(--rojo); border-color:var(--rojo-b); }
+  button:disabled { opacity:.45; cursor:default; }
+  .franja { border-radius:10px; padding:10px 12px; margin-bottom:10px; border:1px solid; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .franja > span { flex:1; min-width:min(200px, 100%); }
+  .franja.roja { background:var(--rojo2); color:var(--rojo); border-color:var(--rojo-b); font-weight:650; }
+  .franja.ambar { background:var(--ambar2); color:var(--ambar); border-color:var(--ambar-b); }
+  .franja.azul { background:var(--azul2); color:var(--azul); border-color:var(--azul-b); }
+  .franja button { color:var(--tinta); }
+  .venta { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); grid-template-areas:"busca ticket" "hoy ticket"; gap:14px; align-items:start; }
+  .venta > * { min-width:0; }
+  .venta .busca { grid-area:busca; }
+  .venta .hoy { grid-area:hoy; }
+  .venta .hoy h2:first-child { margin-top:4px; }
+  .venta .der { grid-area:ticket; position:sticky; top:calc(66px + env(safe-area-inset-top, 0px)); }
+  @media (max-width:700px) { .venta { grid-template-columns:minmax(0,1fr); grid-template-areas:"busca" "ticket" "hoy"; } .venta .der { position:static; } }
+  .barra { display:flex; gap:8px; flex-wrap:wrap; }
+  .barra input { flex:1 1 160px; min-width:0; font-size:19px; }
+  .barra button { flex:0 0 auto; }
+  ul { list-style:none; margin:0; padding:0; }
+  #sug li button, .elegir li button { display:block; width:100%; text-align:left; margin-top:6px; font-weight:500; }
+  #sug .precio, .elegir .precio { float:right; font-variant-numeric:tabular-nums; font-weight:650; margin-left:10px; }
+  #sug small, .elegir small, .pie { color:var(--suave); font-size:14px; }
+  #sugNada { margin-top:10px; }
+  #camara { margin-top:10px; }
+  #video { width:100%; max-height:42vh; background:#000; border-radius:10px; }
+  .modo { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .chips button, .modo button { min-height:44px; padding:8px 14px; border-radius:999px; font-weight:550; }
+  .chips button.sel, .modo button.sel { background:var(--verde); border-color:var(--verde); color:var(--sobre-verde); }
+  #tk li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; padding:10px 0; border-bottom:1px solid var(--linea); }
+  #tk .nombre { font-weight:600; overflow-wrap:anywhere; }
+  #tk .monto { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #tk .ctl { grid-column:1 / -1; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #tk .ctl button { min-height:40px; min-width:44px; padding:4px 12px; }
+  #tk .cant { min-width:28px; text-align:center; font-weight:700; }
+  #tk .sinprecio { color:var(--rojo); font-weight:700; }
+  #tkVacio { color:var(--suave); padding:14px 0; }
+  .total { display:flex; justify-content:space-between; align-items:baseline; margin:12px 0; font-size:30px; font-weight:750; font-variant-numeric:tabular-nums; }
+  .total span:first-child { font-size:16px; font-weight:600; color:var(--suave); }
+  #hoyLista li { margin-bottom:6px; }
+  #hoyLista button { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:2px 12px; width:100%; text-align:left; font-weight:500; }
+  #hoyLista .h { color:var(--suave); font-variant-numeric:tabular-nums; }
+  #hoyLista .que { overflow-wrap:anywhere; }
+  #hoyLista .m { font-weight:700; font-variant-numeric:tabular-nums; text-align:right; }
+  #hoyLista .abajo { grid-column:2 / -1; font-size:14px; color:var(--suave); }
+  #hoyLista .anulado .que, #hoyLista .anulado .m { text-decoration:line-through; color:var(--suave); }
+  .marca { display:inline-block; padding:1px 8px; border-radius:999px; font-size:13px; font-weight:600; }
+  .marca.pend { background:var(--ambar2); color:var(--ambar); }
+  .marca.env { background:var(--verde2); color:var(--tinta); }
+  .marca.mal { background:var(--rojo2); color:var(--rojo); }
+  .marca.fuera { background:var(--azul2); color:var(--azul); }
+  .prov { display:inline-block; max-width:11em; padding:0 7px; margin-right:6px; border-radius:6px; font-size:12px; font-weight:600; line-height:1.55; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+  .provs { margin-left:6px; white-space:nowrap; }
+  .provs .prov { margin-right:4px; }
+  .dato2 { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px dashed var(--linea); font-variant-numeric:tabular-nums; }
+  .dato2 > span:first-child { min-width:0; overflow-wrap:anywhere; }
+  .dato2.fuerte { font-weight:700; border-bottom:none; }
+  #velo { position:fixed; inset:0; z-index:10; background:var(--velo); display:flex; align-items:flex-start; justify-content:center; overflow:auto;
+          padding:calc(18px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(60px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+  #hoja { background:var(--tarjeta); border-radius:14px; padding:16px; width:100%; max-width:640px; box-shadow:0 12px 40px rgba(0,0,0,.25); }
+  #hoja h1 { font-size:21px; margin:0 0 6px; }
+  .acciones { display:flex; gap:10px; margin-top:16px; }
+  .acciones button { flex:1; }
+  .acciones button.primario { flex:2; }
+  #hojaAviso { margin-top:12px; }
+  .dos { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+  .menu button { display:block; width:100%; text-align:left; margin-top:8px; }
+  .menu small { display:block; color:var(--suave); font-weight:400; }
+  .quien button { display:block; width:100%; margin-top:10px; min-height:58px; font-size:19px; }
+  .quien small { display:block; color:var(--suave); font-size:14px; font-weight:400; }
+  #cajaBotones { margin-top:12px; flex-wrap:wrap; }
+  textarea { width:100%; padding:10px 12px; border:1px solid var(--linea); border-radius:10px; background:var(--campo); font:13px/1.35 ui-monospace,Menlo,Consolas,monospace; }
+  #aviso { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); background:var(--aviso-bg); color:var(--aviso-fg);
+           padding:12px 18px; border-radius:10px; max-width:92vw; z-index:20; text-align:center; }
+  nav { position:fixed; left:0; right:0; bottom:0; z-index:4; display:flex; background:var(--tarjeta); border-top:1px solid var(--linea); gap:8px;
+        padding:6px max(10px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); }
+  nav button { flex:1; border:none; background:none; color:var(--suave); }
+  nav button.activa { color:var(--tinta); background:var(--verde2); }
+  #res li { padding:10px 0; border-bottom:1px solid var(--linea); display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; }
+  #res .precio { font-weight:700; font-variant-numeric:tabular-nums; }
+  .filtros { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin:10px 0; }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; } }
+</style>
+</head>
+<body>
+<header id="cab" class="oculto">
+  <span class="tienda" id="cabTienda"></span>
+  <button id="cabVend" type="button"></button>
+  <span class="dato" id="cabFecha"></span>
+  <span class="hueco"></span>
+  <span class="dato"><span id="redPunto" class="punto"></span><span id="red"></span></span>
+  <button id="cabMandar" type="button">Por mandar: <b id="pendientes">0</b></button>
+</header>
+<main>
+  <div id="franjas"></div>
+
+  <section id="vConfig" class="tarjeta oculto">
+    <h1>Preparar esta tablet</h1>
+    <p class="pie">Se hace una sola vez y con red. La clave la da gerencia; se queda guardada en esta tablet.</p>
+    <label for="cfgUrl">Dirección del servidor</label>
+    <input id="cfgUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="cfgTienda">Tienda</label>
+    <select id="cfgTienda"><option>Rinconcito</option><option>Zipolite</option><option>Boutique</option><option>Roma Norte</option></select>
+    <label for="cfgClave">Clave de la tienda</label>
+    <input id="cfgClave" type="password" autocomplete="off">
+    <div id="cfgAviso" style="margin-top:12px"></div>
+    <div class="acciones"><button id="cfgGuardar" class="primario" type="button">Bajar el catálogo y empezar</button></div>
+  </section>
+
+  <section id="vQuien" class="tarjeta oculto">
+    <h1>¿Quién vende?</h1>
+    <p class="pie">Elige tu nombre. Lo que guardes en esta tablet sale a tu nombre.</p>
+    <div class="quien" id="quienLista"></div>
+  </section>
+
+  <section id="vHoy" class="oculto">
+    <div class="venta">
+      <div class="busca">
+        <div class="barra">
+          <input id="caja" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                 enterkeyhint="search" placeholder="Código o nombre" aria-label="Código o nombre">
+          <button id="btnEscanear" type="button">Escanear</button>
+          <button id="btnMas" type="button">Más</button>
+        </div>
+        <div id="camara" class="oculto">
+          <video id="video" playsinline muted></video>
+          <div class="barra" style="margin-top:8px"><span class="pie" style="flex:1">Apunta al código QR de la etiqueta</span><button id="camCerrar" type="button">Cerrar cámara</button></div>
+        </div>
+        <ul id="sug"></ul>
+        <div id="sugNada" class="oculto"></div>
+      </div>
+      <div class="hoy">
+        <h2>Lo de hoy</h2>
+        <ul id="hoyLista"></ul>
+        <div class="pie" id="hoyPie"></div>
+        <h2>La caja</h2>
+        <div class="tarjeta" id="cajaVista"></div>
+      </div>
+      <div class="der tarjeta">
+        <h2 style="margin-top:0">El ticket</h2>
+        <div class="modo" id="modo"></div>
+        <div id="tkVacio">Escribe un código o un nombre: la prenda cae aquí.</div>
+        <ul id="tk"></ul>
+        <div class="total"><span>Total</span><span id="tkTotal">$0</span></div>
+        <button id="btnCobrar" class="primario grande" type="button" disabled>Cobrar</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="vBuscar" class="oculto">
+    <input id="bCaja" type="search" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Código o nombre" aria-label="Buscar">
+    <div class="filtros">
+      <select id="bCat" aria-label="Categoría"></select>
+      <select id="bProv" aria-label="Proveedor"></select>
+    </div>
+    <ul id="res"></ul>
+    <div class="pie" id="resPie"></div>
+  </section>
+</main>
+
+<nav id="pestanas" class="oculto">
+  <button data-v="vHoy" class="activa" type="button">Hoy</button>
+  <button data-v="vBuscar" type="button">Buscar</button>
+</nav>
+
+<div id="velo" class="oculto"><div id="hoja" role="dialog" aria-modal="true"></div></div>
+<div id="aviso" class="oculto" role="status" aria-live="polite"></div>
+<canvas id="lienzo" class="oculto"></canvas>
+<script src="./jsQR.js"></script>
+<script src="./modelo.js"></script>
+<script src="./nucleo.js"></script>
+<script src="./db.js"></script>
+<script src="./app.js"></script>
+<script src="./hojas.js"></script>
+</body>
+</html>
