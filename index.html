@@ -134,6 +134,31 @@
   #res .precio { font-weight:700; font-variant-numeric:tabular-nums; }
   .filtros { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin:10px 0; }
   @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; } }
+  /* Inventario por escaneo (gerencia), 22/11 */
+  .inv { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:14px; align-items:start; }
+  .inv > * { min-width:0; }
+  @media (max-width:700px) { .inv { grid-template-columns:minmax(0,1fr); } }
+  #invLista li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--linea); }
+  #invLista .cant { display:flex; gap:4px; align-items:center; }
+  #invLista .cant button { min-width:46px; padding:6px 0; font-size:22px; line-height:1; }
+  #invLista .cant input { width:68px; padding:6px; text-align:center; font-variant-numeric:tabular-nums; font-weight:700; font-size:19px; }
+  #invLista .que { overflow-wrap:anywhere; }
+  #invLista .que small { display:block; color:var(--suave); font-size:14px; }
+  #invLista li.sinalta .que { color:var(--rojo); font-weight:650; }
+  #invLista li.sinalta .que small { color:var(--rojo); font-weight:500; }
+  #invLista li.cero .que { color:var(--suave); }
+  #invLista li.nuevo { background:var(--verde2); border-radius:8px; }
+  #invLista .quitar { min-height:44px; padding:6px 10px; font-weight:500; }
+  @media (max-width:520px) { #invLista li { grid-template-columns:minmax(0,1fr) auto; } #invLista .cant { grid-column:1 / -1; } }
+  #invMovs li { margin-bottom:6px; }
+  #invMovs button { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; width:100%; text-align:left; font-weight:500; align-items:center; }
+  #invMovs .abajo { grid-column:1 / -1; font-size:14px; color:var(--suave); }
+  .chipE { border-radius:999px; padding:2px 10px; font-size:14px; font-weight:650; border:1px solid; white-space:nowrap; }
+  .chipE.ambar { background:var(--ambar2); color:var(--ambar); border-color:var(--ambar-b); }
+  .chipE.azul { background:var(--azul2); color:var(--azul); border-color:var(--azul-b); }
+  .chipE.verde { background:var(--verde2); color:var(--tinta); border-color:var(--foco); }
+  .chipE.roja { background:var(--rojo2); color:var(--rojo); border-color:var(--rojo-b); }
+  .invRes { font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -165,6 +190,7 @@
     <h1>¿Quién vende?</h1>
     <p class="pie">Elige tu nombre. Lo que guardes en esta tablet sale a tu nombre.</p>
     <div class="quien" id="quienLista"></div>
+    <div class="acciones" style="margin-top:22px"><button id="quienGerencia" type="button">Gerencia: inventario</button></div>
   </section>
 
   <section id="vHoy" class="oculto">
@@ -210,11 +236,39 @@
     <ul id="res"></ul>
     <div class="pie" id="resPie"></div>
   </section>
+
+  <section id="vInv" class="oculto">
+    <div id="invFranjas"></div>
+    <div class="inv">
+      <div class="tarjeta">
+        <h2 style="margin-top:0">La lista</h2>
+        <div class="pie" id="invQuien" style="margin:-4px 0 8px"></div>
+        <div class="barra">
+          <input id="invCaja" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                 enterkeyhint="search" placeholder="Código o nombre" aria-label="Código o nombre">
+          <button id="invEscanear" type="button">Escanear</button>
+        </div>
+        <div id="invCam"></div>
+        <ul id="invSug" class="elegir"></ul>
+        <div id="invVacio" class="pie" style="padding:14px 0">Escanea las etiquetas o escribe un código. Cada lectura suma 1; toca la cantidad para escribirla.</div>
+        <ul id="invLista"></ul>
+        <div class="invRes" id="invCuenta" style="margin:12px 0"></div>
+        <div class="acciones"><button id="invVaciar" type="button">Vaciar la lista</button><button id="invRegistrar" class="primario" type="button" disabled>Registrar…</button></div>
+      </div>
+      <div class="tarjeta">
+        <h2 style="margin-top:0">Movimientos de este aparato</h2>
+        <ul id="invMovs"></ul>
+        <div class="pie" id="invPie"></div>
+        <div class="acciones" style="margin-top:14px"><button id="invActualizar" type="button">Actualizar</button><button id="invSalir" type="button">Quitar la clave de gerencia</button></div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <nav id="pestanas" class="oculto">
   <button data-v="vHoy" class="activa" type="button">Hoy</button>
   <button data-v="vBuscar" type="button">Buscar</button>
+  <button data-v="vInv" id="pesInv" class="oculto" type="button">Inventario</button>
 </nav>
 
 <div id="velo" class="oculto"><div id="hoja" role="dialog" aria-modal="true"></div></div>
@@ -226,5 +280,6 @@
 <script src="./db.js"></script>
 <script src="./app.js"></script>
 <script src="./hojas.js"></script>
+<script src="./inventario.js"></script>
 </body>
 </html>

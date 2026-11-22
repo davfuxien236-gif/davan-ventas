@@ -157,10 +157,11 @@ function programarReintento() {
 // Al abrir, cada 15 min y a mano: el catalogo, los apartados, las listas y las vendedoras, si el sello cambio.
 async function guardarPaquete(r) {
   const meta = { sello: r.sello, tiendaInfo: r.tienda, listas: r.listas, vendedoras: r.vendedoras, colores: r.colores, p6: r.p6, apartados: r.apartados,
-                 apartadosAl: r.apartadosAl || '', catalogoMs: Date.now(), catalogoN: r.catalogo.length };
+                 apartadosAl: r.apartadosAl || '', catalogoMs: Date.now(), catalogoN: r.catalogo.length, zonas: Array.isArray(r.zonas) ? r.zonas : null };
   await DB.paqueteGuardar(r.catalogo, meta);
   Object.assign(S.meta, meta);
   ponerCatalogo(r.catalogo);
+  if (!$('vInv').classList.contains('oculto')) pintarInv();      // el catalogo o las zonas nuevas, tambien en Inventario
 }
 function ponerCatalogo(filas) {
   S.cat = M.indice(filas); S.arts = Array.from(S.cat.values());
@@ -489,12 +490,14 @@ function pintarRes() {
     r.total ? (r.total > r.lista.length ? 'Se ven ' + r.lista.length + ' de ' + r.total + ': escribe más.' : r.total + ' artículo(s).') : 'Nada con eso en el catálogo de esta tablet.';
 }
 function verVista(id) {
-  ['vConfig', 'vQuien', 'vHoy', 'vBuscar'].forEach(v => ver($(v), v === id));
-  const dentro = id === 'vHoy' || id === 'vBuscar';
+  ['vConfig', 'vQuien', 'vHoy', 'vBuscar', 'vInv'].forEach(v => ver($(v), v === id));
+  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vInv';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
+  ver($('pesInv'), !!(S.cfg && S.cfg.claveG));                 // Inventario, solo en un aparato con la clave de gerencia
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
-  if (id !== 'vHoy') cerrarCamara();
+  if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
+  if (id === 'vInv') pintarInv();
 }
 
 // --------------------------------------------------------------------------------------------------- camara y QR
@@ -503,6 +506,7 @@ function cerrarCamara() {
   const cam = $('camara');
   ver(cam, false);
   if (S.camCasa) { S.camCasa.padre.insertBefore(cam, S.camCasa.antes); S.camCasa = null; }   // de vuelta a su sitio
+  if (S.invCam) { S.invCam = false; $('invEscanear').textContent = 'Escanear'; }
 }
 // destino: a quien va el codigo leido; donde: si se escanea desde una hoja, el hueco de esa hoja donde se ve la camara
 async function escanear(destino, donde) {
@@ -619,11 +623,13 @@ async function iniciar() {
   $('cabVend').addEventListener('click', () => { if (S.vendedora) fTurno(); else elegirVendedora(); });
   $('cabMandar').addEventListener('click', () => { mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => verVista(b.getAttribute('data-v'))));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (v === 'vHoy' && !S.vendedora) elegirVendedora(); else { verVista(v); if (v === 'vHoy') pintarTodo(); } }));
+  $('quienGerencia').addEventListener('click', invEntrar);
+  invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
-  window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); });
+  window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); invAlVolver(); });
   window.addEventListener('offline', pintarCabecera);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { pintarTodo(); mandar(); if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { pintarTodo(); mandar(); if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); } });
   setInterval(() => {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
@@ -638,7 +644,7 @@ async function iniciar() {
   if (!S.cfg) { if (window.__extremoLocal) $('cfgUrl').value = 'demo'; verVista('vConfig'); }
   else if (!S.vendedora) elegirVendedora();
   else { verVista('vHoy'); pintarTodo(); }
-  if (S.cfg) { mandar(); bajar(); }
+  if (S.cfg) { mandar(); bajar(); invAlVolver(); }
   try { sessionStorage.removeItem('recargada'); } catch (e) {}
   window.__listo = true;
 }

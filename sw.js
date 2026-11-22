@@ -1,9 +1,9 @@
 // sw.js - guarda la pantalla en la tablet para que abra sin red.
 // El extremo (otra direccion) NO pasa por aqui: las filas y el catalogo van directo.
 'use strict';
-const VERSION = 'w3-1-9517e6ba';
+const VERSION = 'w3-1-a6603bbd';
 const CACHE = 'davan-venta-' + VERSION;
-const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './modelo.js', './nucleo.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
+const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './modelo.js', './nucleo.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
 
 self.addEventListener('install', e => {
   // 'reload': cada archivo se pide a la red, sin pasar por lo que el navegador tenga guardado. Un alojamiento de verdad

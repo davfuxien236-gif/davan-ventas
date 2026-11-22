@@ -756,6 +756,119 @@
     return out;
   }
 
+  /* ------------------------------------------------------------------------ INVENTARIO POR ESCANEO (gerencia), 22/11 */
+  /* Gerencia escanea (o escribe) codigos y va poniendo cantidades: eso es LA LISTA, que vive en el aparato. Al acabar dice
+     que fue: una LLEGADA (a que zona entro) o un TRASPASO (de que zona a que zona). Eso es EL MOVIMIENTO: se guarda en el
+     aparato y se manda aparte (REGISTRAR PRIMERO). El servidor lo pasa a las mismas filas de la captura rapida (RECEPCION
+     o TRASPASOS, con Listo) y el director las aplica con el motor de siempre: aqui no se toca ninguna existencia.
+     Una lista = un movimiento = una zona de destino. */
+  var INV = { LLEGADA: 'LLEGADA', TRASPASO: 'TRASPASO' };
+  var INV_MAX_LINEAS = 200, INV_MAX_PIEZAS = 9999, INV_MAX_NOTA = 120;
+  /* las zonas de siempre, por si 'bajar' aun no las trae: zona, sucursal, region */
+  var INV_ZONAS = [['Rinconcito Tienda', 'Rinconcito', 'COSTA'], ['Rinconcito Bodega', 'Rinconcito', 'COSTA'], ['Boutique', 'Boutique', 'COSTA'],
+                   ['Zipolite Tienda', 'Zipolite', 'COSTA'], ['Zipolite Bodega', 'Zipolite', 'COSTA'],
+                   ['Roma Norte Tienda', 'Roma Norte', 'CDMX'], ['Roma Norte Bodega', 'Roma Norte', 'CDMX']];
+  function invClave(c) { return txt(c).trim().toUpperCase().slice(0, 40).trim(); }
+  function invCopia(lista) { return (lista || []).map(function (l) { return { codigo: l.codigo, cantidad: l.cantidad }; }); }
+  function invTope(n) { return Math.max(0, Math.min(INV_MAX_PIEZAS, n)); }
+  /* LA LISTA: [{ codigo, cantidad }] en el orden en que entraron. Cada funcion devuelve una lista NUEVA.
+     sumar: un escaneo (+1) o un toque de + o de - (n = -1); el codigo que no estaba entra al final */
+  function invSumar(lista, codigo, n) {
+    var k = invClave(codigo), mas = n === undefined ? 1 : entero(n), out = invCopia(lista);
+    if (!k || !isFinite(mas)) return out;
+    for (var i = 0; i < out.length; i++) if (out[i].codigo === k) { out[i].cantidad = invTope(out[i].cantidad + mas); return out; }
+    out.push({ codigo: k, cantidad: invTope(mas) });
+    return out;
+  }
+  /* poner: la cantidad tecleada, un entero de 0 a 9999; si no lo es, la lista queda como estaba y ok = false */
+  function invPoner(lista, codigo, cantidad) {
+    var k = invClave(codigo), c = entero(cantidad), vale = isFinite(c) && c >= 0 && c <= INV_MAX_PIEZAS, ok = false;
+    var out = invCopia(lista);
+    if (vale) out.forEach(function (l) { if (l.codigo === k) { l.cantidad = c; ok = true; } });
+    return { lista: out, ok: ok };
+  }
+  function invQuitar(lista, codigo) { var k = invClave(codigo); return invCopia(lista).filter(function (l) { return l.codigo !== k; }); }
+  /* lo que la lista vale contra el catalogo del aparato. validas: lo que entraria (esta en el catalogo y lleva 1 o mas),
+     con el codigo como lo escribe el catalogo; sinAlta: codigos que el catalogo no tiene; enCero: los que estan en 0 */
+  function invResumen(lista, cat) {
+    var out = { lineas: [], validas: [], sinAlta: [], enCero: [], codigos: 0, piezas: 0 };
+    (lista || []).forEach(function (l) {
+      var a = cat ? M.buscar(cat, l.codigo) : null;
+      out.lineas.push({ codigo: l.codigo, cantidad: l.cantidad, prenda: a ? M.prendaDe(a) : '', proveedor: a ? txt(a.proveedor) : '', enCatalogo: !!a });
+      if (!a) { out.sinAlta.push(l.codigo); return; }
+      if (!(l.cantidad >= 1)) { out.enCero.push(l.codigo); return; }
+      out.validas.push({ codigo: a.codigo, cantidad: l.cantidad });
+      out.codigos++; out.piezas += l.cantidad;
+    });
+    return out;
+  }
+  /* las zonas que ofrece el aparato: las de su region (o todas, si no se sabe la region). zonas: [[zona, sucursal, region]] */
+  function invZonas(zonas, region) {
+    var base = (zonas && zonas.length) ? zonas : INV_ZONAS, r = txt(region).toUpperCase();
+    return base.map(function (z) { return { zona: txt(z[0]).trim(), sucursal: txt(z[1]).trim(), region: txt(z[2]).trim().toUpperCase() }; })
+      .filter(function (z) { return z.zona !== '' && (!r || !z.region || z.region === r || z.region === 'AMBAS'); });
+  }
+  /* que le falta a lo que se quiere registrar ('' = nada). d: { zona } (llegada) o { de, a } (traspaso); zonas: las de invZonas */
+  function invFaltas(tipo, d, res, zonas) {
+    d = d || {};
+    var hay = function (z) { return txt(z) !== '' && (zonas || []).some(function (x) { return x.zona === z; }); };
+    if (tipo !== INV.LLEGADA && tipo !== INV.TRASPASO) return 'Elige qué fue: una llegada o un traspaso.';
+    if (!res || !res.validas.length) return 'No hay nada que registrar: escanea o escribe un código y ponle cantidad.';
+    if (res.validas.length > INV_MAX_LINEAS) return 'Son más de ' + INV_MAX_LINEAS + ' códigos: regístralo en dos partes.';
+    if (tipo === INV.LLEGADA) { if (!hay(d.zona)) return 'Elige la zona donde entró.'; return ''; }
+    if (!hay(d.de)) return 'Elige de qué zona sale.';
+    if (!hay(d.a)) return 'Elige a qué zona va.';
+    if (d.de === d.a) return 'La zona de salida y la de llegada son la misma.';
+    return '';
+  }
+  /* EL MOVIMIENTO, como se guarda en el aparato. ctx: { tienda, dispositivo, marca, version, ms, azar }. Solo se llama si
+     invFaltas dijo ''. Nace 'pendiente' (por mandar). */
+  function invMovimiento(tipo, d, res, ctx) {
+    var f = fechaMx(ctx.ms);
+    var m = { id: idOperacion(ctx), tipo: tipo, dia: f.dia, hora: f.hora, tienda: txt(ctx.tienda), dispositivo: txt(ctx.dispositivo), marca: txt(ctx.marca),
+              version: txt(ctx.version), nota: limpio(d && d.nota).slice(0, INV_MAX_NOTA), lineas: invCopia(res.validas), codigos: res.codigos, piezas: res.piezas,
+              creadoMs: ctx.ms, estado: 'pendiente', error: '', detalle: '', revisar: [] };
+    if (tipo === INV.LLEGADA) m.zona = txt(d.zona); else { m.de = txt(d.de); m.a = txt(d.a); }
+    return m;
+  }
+  /* lo que viaja al servidor: el movimiento sin lo que solo le sirve al aparato */
+  function invCuerpo(m) {
+    var o = { id: m.id, tipo: m.tipo, dia: m.dia, hora: m.hora, nota: txt(m.nota), lineas: invCopia(m.lineas) };
+    if (m.tipo === INV.LLEGADA) o.zona = m.zona; else { o.de = m.de; o.a = m.a; }
+    return o;
+  }
+  /* que hacer con la respuesta de 'inventario' (r = null: no hubo). { estado, error, parar, detalle }
+     - ok y 'recibido' es su id (llegue nuevo o repetido): 'enviada' (en la cola del director).
+     - 'forma' o 'zona': ESTE movimiento no vale tal como va: 'rechazada', no se manda mas.
+     - 'op' (el servidor aun no recibe inventario), 'claveG', 'clave', 'aparato', 'cuerpo', 'lleno' (la hoja de captura
+       de ese gerente no tiene filas libres): sigue 'pendiente' y no se reintenta sola hasta que alguien haga algo.
+       Lo demas: 'pendiente' y se reintenta. */
+  function invTrasMandar(r, m) {
+    if (!r || typeof r !== 'object') return { estado: 'pendiente', error: 'sin respuesta', parar: false, detalle: '' };
+    if (!r.ok) {
+      var e = txt(r.error) || 'rechazo';
+      if (e === 'forma' || e === 'zona') return { estado: 'rechazada', error: e, parar: false, detalle: txt(r.detalle) };
+      return { estado: 'pendiente', error: e, parar: e === 'op' || e === 'claveG' || e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'lleno', detalle: txt(r.detalle) };
+    }
+    if (txt(r.recibido) !== m.id) return { estado: 'pendiente', error: 'respuesta incompleta', parar: false, detalle: '' };
+    return { estado: 'enviada', error: '', parar: false, detalle: '' };
+  }
+  /* lo que el servidor dice de un movimiento ya mandado. e: { id, estado: 'EN COLA' | 'APLICADA' | 'POR REVISAR' | 'PARTE' |
+     'NO ESTA', detalle, lineas: [{ codigo, estado, detalle }] }. Devuelve null si no cambia nada (sigue en la cola) o
+     { estado: 'aplicada' | 'revisar' | 'pendiente', detalle, revisar: [{ codigo, detalle }] }. 'PARTE': unas lineas
+     entraron y otras no. 'NO ESTA': el servidor no lo tiene: se manda otra vez (su id impide que entre dos veces). */
+  function invTrasEstado(m, e) {
+    if (!e || typeof e !== 'object' || txt(e.id) !== m.id) return null;
+    var que = txt(e.estado), ls = Array.isArray(e.lineas) ? e.lineas : [];
+    if (que === 'APLICADA') return { estado: 'aplicada', detalle: txt(e.detalle), revisar: [] };
+    if (que === 'POR REVISAR' || que === 'PARTE') {
+      return { estado: 'revisar', detalle: txt(e.detalle),
+               revisar: ls.filter(function (l) { return l && txt(l.estado) === 'POR REVISAR'; }).map(function (l) { return { codigo: txt(l.codigo), detalle: txt(l.detalle) }; }) };
+    }
+    if (que === 'NO ESTA') return { estado: 'pendiente', detalle: 'el servidor no lo tiene: se manda otra vez', revisar: [] };
+    return null;
+  }
+
   return {
     VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA,
     fechaMx: fechaMx, reloj: reloj, desfaseMin: desfaseMin, nuevoDispositivo: nuevoDispositivo, azar4: azar4, idOperacion: idOperacion,
@@ -765,6 +878,8 @@
     tanda: tanda, trasSubir: trasSubir, espera: espera, estadoHoja: estadoHoja, comprobarMias: comprobarMias, unirDia: unirDia,
     otrosDeHoy: otrosDeHoy, turnos: turnos, marcasDeTurno: marcasDeTurno, propuestaInicio: propuestaInicio, estadoCaja: estadoCaja, arqueo: arqueo, copia: copia,
     colorProveedor: colorProveedor, proveedorDe: proveedorDe, proveedoresDe: proveedoresDe,
-    num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas
+    num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas,
+    INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen,
+    invZonas: invZonas, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado
   };
 });
