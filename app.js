@@ -69,18 +69,40 @@ function ctxAhora() {
 
 // --------------------------------------------------------------------------------------------------- el extremo
 // Solo POST de texto con JSON dentro: sin preflight y sin la clave en la direccion. En la demo, el extremo va en la pagina.
+// 22/11: SIN modo de cache ('no-store'): ese modo anade Cache-Control y Pragma, y Safari, con el service worker puesto, las
+// toma por cabeceras del autor, pide permiso (preflight) y, como Apps Script no lo da, no envia la llamada (el iPad de
+// verdad decia 'El servidor no contesto' y al extremo no le llegaba nada). Un POST no se guarda en el navegador: no hace falta.
 async function llamar(op, cuerpo, ms, cfg) {
   const c = cfg || S.cfg;
   const body = JSON.stringify(Object.assign({ op, tienda: c.tienda, clave: c.clave, dispositivo: c.dispositivo, version: N.VERSION }, cuerpo || {}));
   if (window.__extremoLocal) { await new Promise(r => setTimeout(r, 120)); return JSON.parse(JSON.stringify(window.__extremoLocal.procesar(body))); }
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || esperaSubir());
   try {
-    const resp = await fetch(c.url, { method: 'POST', redirect: 'follow', cache: 'no-store', signal: ctl.signal,
+    const resp = await fetch(c.url, { method: 'POST', redirect: 'follow', signal: ctl.signal,
                                       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     return await resp.json();
   } finally { clearTimeout(t); }
 }
+// por que fallo una llamada, en corto, para que gerencia sepa que paso sin tener la tablet delante: lo que dijo el
+// navegador, cual es y si el service worker ya manda en la pagina
+function porQueFallo(e) {
+  const n = (e && e.name) || '', m = (e && e.message) || '';
+  const que = n === 'AbortError' ? 'no contestó a tiempo' : ((n && n !== 'Error' ? n + ': ' : '') + m) || 'sin detalle';
+  const ua = navigator.userAgent || '', os = /CPU (?:iPhone )?OS ([\d_]+)/.exec(ua), v = /Version\/([\d.]+)/.exec(ua), c = /(CriOS|FxiOS|EdgiOS|Chrome|Firefox)\/(\d+)/.exec(ua);
+  const nav = [c ? c[1] + ' ' + c[2] : v ? 'Safari ' + v[1] : '', os ? 'iOS ' + os[1].replace(/_/g, '.') : ''].filter(Boolean).join(', ') || 'navegador sin nombre';
+  return que.slice(0, 120) + ' · ' + nav + ((navigator.serviceWorker && navigator.serviceWorker.controller) ? ' · con sw' : ' · sin sw');
+}
+// la direccion del servidor, limpia: sin espacios ni saltos de linea por dentro; y si se copio de un documento de Google
+// como enlace, viene envuelta (google.com/url?q=LA DE VERDAD&...): abierta en el navegador funciona, pero la pantalla no
+// puede llamar a esa envoltura. Se saca la de dentro.
+function direccionLimpia(s) {
+  let u = String(s || '').replace(/\s+/g, '');
+  const m = /^https?:\/\/(?:www\.)?google\.[a-z.]+\/url\?(.*)$/i.exec(u);
+  if (m) { try { const q = new URLSearchParams(m[1]).get('q') || new URLSearchParams(m[1]).get('url'); if (q) u = q.replace(/\s+/g, ''); } catch (e) {} }
+  return u;
+}
+function sitioDe(u) { try { return new URL(u).host; } catch (e) { return 'dirección que no se entiende'; } }
 function enRed() { if (window.__sinRedDemo) return false; return !!window.__extremoLocal || navigator.onLine !== false; }
 // lo que trae toda respuesta: la hora del servidor (para ver si el reloj de la tablet cuadra) y la marca del aparato
 async function alResponder(r) {
@@ -104,7 +126,7 @@ async function mandar(aMano) {
       if (!enRed()) { S.error = 'sin red'; break; }
       const td = N.tanda(pend), ids = td.map(f => f.id);
       let r = null;
-      try { r = await llamar('subir', { filas: td }); } catch (e) { r = null; }
+      try { r = await llamar('subir', { filas: td }); S.fallo = ''; } catch (e) { r = null; S.fallo = porQueFallo(e); }   // 22/11: por que no llego, a la franja
       await alResponder(r);
       const s = N.trasSubir(r, ids);
       const cambios = s.enviadas.map(id => ({ id, estado: 'enviada', recibida: s.recibidaDe[id] || s.recibida }))
@@ -274,7 +296,7 @@ function pintarFranjas() {
   else if (S.error === 'aparato') franja('roja', 'Gerencia bloqueó esta tablet. Lo que se vende se queda guardado aquí (' + pend + ' por mandar). Avisa a gerencia.');
   else if (S.parado && S.error) franja('roja', 'El servidor no acepta lo que manda esta tablet (' + S.error + '). Lo vendido sigue guardado aquí (' + pend + '). Avisa a gerencia.',
     el('button', { type: 'button', text: 'Probar otra vez', onclick: () => mandar(true) }));
-  else if (S.error && pend && S.error !== 'sin red') franja('ambar', 'Hay ' + pend + ' fila(s) guardadas aquí sin mandar (' + S.error + '). Se mandan solas cuando conteste el servidor.');
+  else if (S.error && pend && S.error !== 'sin red') franja('ambar', 'Hay ' + pend + ' fila(s) guardadas aquí sin mandar (' + S.error + (S.error === 'sin respuesta' && S.fallo ? ': ' + S.fallo : '') + '). Se mandan solas cuando conteste el servidor.');
   if (mal.length) franja('roja', 'El servidor no aceptó ' + mal.length + ' fila(s) (' + (mal[0].motivo || 'sin motivo') + '). Siguen guardadas en esta tablet: avisa a gerencia.');
   if (S.versionVieja) franja('azul', 'Hay una versión nueva de esta pantalla: se renueva sola al abrirla con red. Lo que vendas se guarda igual.');
   if (S.desfase !== null && Math.abs(S.desfase) > 5) {
@@ -530,13 +552,28 @@ async function guardarConfig() {
   const decir = t => av.appendChild(el('div', { class: 'franja roja' }, [el('span', { text: t })]));
   try {
     const disp = (await DB.metaGet('dispositivo')) || N.nuevoDispositivo(Math.random);
-    const cfg = { url: $('cfgUrl').value.trim(), tienda: $('cfgTienda').value, clave: $('cfgClave').value.trim(), dispositivo: disp };
+    const cfg = { url: direccionLimpia($('cfgUrl').value), tienda: $('cfgTienda').value, clave: $('cfgClave').value.trim(), dispositivo: disp };
+    if (cfg.url !== $('cfgUrl').value) $('cfgUrl').value = cfg.url;          // lo que se usa es lo que se ve
     if (!window.__extremoLocal && !/^https?:\/\//.test(cfg.url)) { decir('Falta la dirección del servidor.'); return; }
+    if (/^https?:\/\/script\.google\.com\//.test(cfg.url) && !/\/exec$/.test(cfg.url)) { decir('La dirección del servidor tiene que acabar en /exec: cópiala entera, sin nada detrás.'); return; }
     if (cfg.clave.length < 24) { decir('La clave de la tienda tiene 24 letras o más: mírala bien.'); return; }
     await DB.metaSet({ dispositivo: disp });
-    let r = null;
-    try { r = await llamar('bajar', { sello: '' }, 60000, cfg); } catch (e) { r = null; }
-    if (!r) { decir('El servidor no contestó. Mira la dirección y la red, y prueba otra vez.'); return; }
+    // 22/11: hasta 3 intentos. En el iPad de verdad la primera llamada no llego y, recargando, si: una llamada que falla al
+    // momento (la pestana recien vuelta de otra app, la red que despierta) suele pasar a la segunda. 'bajar' solo lee.
+    let r = null, fallo = '';
+    for (let i = 1; i <= 3 && !r; i++) {
+      if (i > 1) {
+        vaciar(av); av.appendChild(el('div', { class: 'franja ambar' }, [el('span', { text: 'El servidor no contestó. Probando otra vez (' + i + ' de 3)…' })]));
+        await new Promise(ok => setTimeout(ok, 2000));
+      }
+      try { r = await llamar('bajar', { sello: '' }, 60000, cfg); } catch (e) { r = null; fallo = porQueFallo(e); if (e && e.name === 'AbortError') break; }
+    }
+    vaciar(av);
+    if (!r) {
+      decir('El servidor no contestó. Mira la dirección y la red, y prueba otra vez. Si las dos están bien, recarga la página y vuelve a intentarlo.');
+      if (fallo) av.appendChild(el('div', { class: 'franja ambar', id: 'cfgDetalle' }, [el('span', { text: 'Para gerencia: ' + fallo + ' · a ' + sitioDe(cfg.url) })]));
+      return;
+    }
     if (!r.ok) { decir(r.error === 'clave' ? 'La clave o la tienda no valen.' : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' : 'El servidor contestó: ' + r.error + '.'); return; }
     S.cfg = cfg; S.meta.cfg = cfg;
     await DB.metaSet({ cfg, marca: r.marca || '', vivo: r.vivo || null, bajadoMs: Date.now() });
@@ -610,7 +647,7 @@ window.__estado = () => ({
   cfg: S.cfg && { tienda: S.cfg.tienda, dispositivo: S.cfg.dispositivo }, marca: marca(), vendedora: S.vendedora && S.vendedora.nombre,
   pend: S.filas.filter(f => f.estado === 'pendiente').length, enviadas: S.filas.filter(f => f.estado === 'enviada' && !f.deFuera).length,
   rechazadas: S.filas.filter(f => f.estado === 'rechazada').length, total: S.filas.filter(f => !f.deFuera).length, sello: S.meta.sello, catalogoN: S.meta.catalogoN,
-  ticket: S.ticket.length, error: S.error, parado: S.parado, intentos: S.intentos, enviando: S.enviando, desfase: S.desfase, reloj: S.relojFila,
+  ticket: S.ticket.length, error: S.error, fallo: S.fallo || '', parado: S.parado, intentos: S.intentos, enviando: S.enviando, desfase: S.desfase, reloj: S.relojFila,
   grave: S.grave || '', versionVieja: S.versionVieja, sw: S.sw, persistente: S.persistente, enLinea: navigator.onLine, vivo: S.meta.vivo || null,
   turno: S.vendedora ? turnoDe(S.vendedora.nombre).estado : '', caja: S.cfg ? cajaHoy() : null, deFuera: S.filas.filter(f => f.deFuera).length,
   reenviadas: S.reenviadas, diaTraido: S.meta.diaTraido || null, todas: S.filas.length
