@@ -407,19 +407,29 @@ function pintarTicket() {
   $('btnCobrar').disabled = !S.ticket.length;
   $('btnCobrar').textContent = S.ticket.length ? 'Cobrar ' + pesos(totalTicket()) : 'Cobrar';
   const modo = $('modo'); vaciar(modo);
-  const ult = ultimoTicketDeVenta();
-  if (S.fijo && (!ult || ult.ticket !== S.fijo.ticket)) S.fijo = null;
-  if (ult) {
+  // (W3.6) se puede anadir a cualquier ticket de venta de hoy de esta tablet, no solo al ultimo: se ofrece el ultimo (o el elegido) y 'Otro ticket'
+  const aptos = N.ticketsParaAnadir(resumenHoy()), ult = aptos[0] || null;
+  if (S.fijo) S.fijo = aptos.find(t => t.ticket === S.fijo.ticket) || null;
+  const cual = S.fijo || ult;
+  if (cual) {
     modo.appendChild(el('button', { type: 'button', class: S.fijo ? '' : 'sel', text: 'Clienta nueva', onclick: () => { S.fijo = null; pintarTicket(); } }));
-    modo.appendChild(el('button', { type: 'button', class: S.fijo ? 'sel' : '', text: 'Añadir al ticket ' + ult.etiqueta, onclick: () => { S.fijo = ult; pintarTicket(); } }));
+    modo.appendChild(el('button', { type: 'button', class: S.fijo ? 'sel' : '', id: 'modoAnadir', text: 'Añadir al ticket ' + cual.etiqueta, onclick: () => { S.fijo = cual; pintarTicket(); } }));
+    if (aptos.length > 1) modo.appendChild(el('button', { type: 'button', id: 'modoOtro', text: 'Otro ticket', onclick: elegirTicketParaAnadir }));
   }
+}
+function elegirTicketParaAnadir() {
+  const aptos = N.ticketsParaAnadir(resumenHoy());
+  hoja('Añadir a un ticket de hoy', [el('p', { class: 'pie', text: 'Lo que cobres ahora se añade a ese ticket: es la misma clienta y sus datos se copian.' }),
+    el('ul', { class: 'elegir', id: 'aptos' }, aptos.map(t => el('li', {}, [el('button', { type: 'button', 'data-t': t.etiqueta, onclick: () => { S.fijo = t; cerrarHoja(); pintarTicket(); } },
+      [el('span', { class: 'precio', text: pesos(t.total) }), t.hora.slice(0, 5) + ' · ' + t.etiqueta + ' · ' + queEs(t) + ' · ' + t.vendedora])]))),
+    el('div', { class: 'acciones' }, [el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja })])]);
 }
 
 // ------------------------------------------------------------------------------------------- lo de hoy y la caja
 function queEs(t) {
   const l0 = t.lineas[0], mas = t.lineas.filter(l => l.tipo !== M.TIPO.PAGO && l.tipo !== M.TIPO.ABONO).length - 1;
   const nombre = l0.prenda || (l0.tipo === M.TIPO.ABONO ? 'Abono ' + l0.folio : l0.tipo);
-  const pre = t.clase === 'VENTA' ? '' : (t.clase === 'CAMBIO' ? 'Cambio: ' : t.clase === 'APARTADO' ? 'Apartado: ' : t.clase === 'ABONO' ? '' :
+  const pre = t.clase === 'VENTA' ? 'Venta: ' : (t.clase === 'CAMBIO' ? 'Cambio: ' : t.clase === 'APARTADO' ? 'Apartado: ' : t.clase === 'ABONO' ? '' :
     t.clase === 'ENTREGA' ? 'Entrega: ' : t.clase === 'DEVOLUCION (sin cambio)' ? 'Devolución: ' : t.clase === 'RETIRO DE PRENDA' ? 'Retiro: ' : 'Mover: ');
   return pre + nombre + (mas > 0 ? ' (+' + mas + ')' : '');
 }
@@ -459,6 +469,13 @@ function pintarCaja(r) {
   caja.appendChild(el('div', { class: 'pie', id: 'cajaPie', text: !otra ? 'Lo de esta tablet.' :
     (dt && dt.dia === hoy() ? 'Con lo de la otra tablet hasta las ' + String(dt.hora || '').slice(11, 16) + (dt.truncada ? ' (hay más de 400 filas hoy: puede faltar algo)' : '') + '.' :
       'Hay otra tablet con filas de hoy: aquí todavía no está lo suyo.') }));
+  const movs = N.movimientosCaja(S.filas, hoy());      // (W3.6) el inicio, las entradas y salidas de efectivo y el cierre, en su orden
+  if (movs.length) {
+    caja.appendChild(el('div', { class: 'pie', style: 'margin-top:10px', text: 'Movimientos de la caja' }));
+    caja.appendChild(el('ul', { class: 'elegir', id: 'cajaMovs' }, movs.map(x => el('li', { 'data-q': x.que }, [el('div', { class: 'dato2' }, [
+      el('span', { text: x.hora.slice(0, 5) + ' · ' + x.que + (x.notas ? ': ' + x.notas : '') + ' · ' + x.vendedora + (x.deFuera ? ' (la otra tablet)' : '') }),
+      el('span', { text: (x.signo < 0 ? '− ' : '') + pesos(x.monto) })])]))));
+  }
   const bot = el('div', { class: 'acciones', id: 'cajaBotones' });
   if (!ec.abierta) bot.appendChild(el('button', { type: 'button', class: 'primario', id: 'btnAbrirCaja', text: 'Abrir la caja', onclick: abrirCaja }));
   else bot.appendChild(el('button', { type: 'button', id: 'btnCerrarCaja', text: ec.cerrada ? 'Corregir el cierre' : 'Cerrar la caja', onclick: cerrarCaja }));

@@ -17,6 +17,13 @@ function enHoja(t) {
   vaciar(a);
   if (t) { a.appendChild(el('div', { class: 'franja roja', role: 'alert' }, [el('span', { text: t })])); a.scrollIntoView({ block: 'nearest' }); }
 }
+// un aviso de la hoja con sus botones (lo que se puede hacer ahi mismo)
+function enHojaCon(t, botones) {
+  const a = $('hojaAviso'); if (!a) return;
+  vaciar(a);
+  a.appendChild(el('div', { class: 'franja roja', role: 'alert', id: 'hojaGuarda' }, [el('span', { text: t })].concat(botones || [])));
+  a.scrollIntoView({ block: 'nearest' });
+}
 function campo(etq, control) { return el('div', {}, [el('label', { text: etq }), control]); }
 function chips(opciones, alElegir, actual) {
   const caja = el('div', { class: 'chips' });
@@ -55,12 +62,41 @@ function acciones(txt, fn) {
 }
 // Una operacion de una hoja: 'armar' recibe el contexto (quien, donde, cuando) y devuelve lo del nucleo. Si falta algo,
 // se dice en la hoja. El instante (y con el el id) se fija en el primer intento bueno: repetir el toque no duplica.
-function operacion() {
-  let ctxFijo = null;
+// (W3.6) LA GUARDA DEL DIA: lo que se vende, se aparta, se cambia o mueve dinero pide estar en turno y mira la caja de hoy.
+// Fuera de turno o en pausa NO se guarda: el aviso trae el boton que lo arregla con un toque. Con la caja sin abrir o ya
+// cerrada se avisa y hace falta un SEGUNDO toque (puede haberla abierto la otra tablet sin que esta lo sepa, o llegar una
+// clienta despues del cierre). El turno y la caja mismos van sin guarda (opc.libre).
+function guardaDia() {
+  if (window.__sinGuarda || !S.vendedora) return { que: '', texto: '' };      // __sinGuarda: solo las simulaciones de la venta, que no abren el dia
+  return N.puedeOperar(turnoDe(S.vendedora.nombre), cajaHoy(), hoy());
+}
+async function marcarPasoAqui(paso) {      // desde el aviso de una hoja: marca la entrada o el regreso sin cerrar la hoja
+  const nombre = S.vendedora.nombre, ctx = ctxAhora(), r = N.turno(ctx, paso, turnoDe(nombre));
+  if (!r.ok) { enHoja(r.texto); return; }
+  if (!(await guardar(r, ctx))) { enHoja('No se guardó. Inténtalo otra vez.'); return; }
+  enHoja(''); aviso(PASO_HECHO[paso] + ': ' + r.filas[0].hora.slice(0, 5) + '. Ya puedes seguir.', 3500);
+  pintarCabecera(); pintarFranjas(); pintarHoy(); mandar();
+}
+function operacion(opc) {
+  let ctxFijo = null, avisado = '';
   return async function (armar, textoOk, antesDePintar) {
     if (!S.vendedora) { enHoja('Falta saber quién vende: elige tu nombre arriba.'); return false; }
     const ctx = ctxFijo || ctxAhora(), r = armar(ctx);
     if (!r.ok) { enHoja(r.texto); return false; }
+    if (!(opc && opc.libre)) {
+      const g = guardaDia();
+      if (g.que === 'turno' || g.que === 'pausa') {
+        const paso = g.que === 'turno' ? 'ENTRADA' : 'REGRESO';
+        enHojaCon(g.texto, [alTocar(el('button', { type: 'button', id: 'guardaPaso', text: PASO_TXT[paso] }), () => marcarPasoAqui(paso))]);
+        return false;
+      }
+      if ((g.que === 'caja' || g.que === 'cerrada') && avisado !== g.que) {
+        avisado = g.que;
+        enHojaCon(g.texto + (g.que === 'caja' ? ' Ábrela antes; o, si ya la abrió la otra tablet, toca otra vez para guardar.' : ' Si de verdad hay que guardar esto ahora, toca otra vez: después habrá que corregir el cierre.'),
+          g.que === 'caja' ? [el('button', { type: 'button', id: 'guardaCaja', text: 'Abrir la caja', onclick: () => { if (!S.guardando) { cerrarHoja(); abrirCaja(); } } })] : []);
+        return false;
+      }
+    }
     ctxFijo = ctx;
     if (!(await guardar(r, ctx))) { enHoja('No se guardó. Inténtalo otra vez.'); return false; }
     cerrarHoja();
@@ -261,20 +297,60 @@ function fEntrega() {
     acciones('Entregar', () => op(ctx => N.entrega(ctx, { apartado: f.de(), forma: p.valor().forma, nticket: resumenHoy().siguienteTicket, obs: obs.value }),
       r => 'Entrega guardada' + (r.total > 0 ? ': se cobró ' + pesos(r.total) : '')))]);
 }
+// (W3.6; David) EL CAMBIO CON VARIAS PRENDAS DE CADA LADO. Cada lado tiene su caja de elegir y 'Añadir otra': lo ya puesto
+// queda en una lista (con Quitar) y la caja se vacia para la siguiente. La prenda que este en la caja cuenta tambien, asi el
+// cambio de una por una sigue siendo elegir dos prendas y ya. Se ve lo que regresa, lo que se lleva y la diferencia.
+function ladoCambio(etq, conPrecio, etqPrecio, alCambiar, id) {
+  const lista = [], ul = el('ul', { class: 'elegir', id: id + 'Lista' }), hueco = el('div', { id: id + 'Nueva' });
+  let nueva = null;
+  const precioDe = d => (d.precio !== undefined && String(d.precio).trim() !== '' ? N.num(d.precio) : (nueva && nueva.a ? M.precioDe(nueva.a) : 0));
+  const pintar = () => {
+    vaciar(ul);
+    lista.forEach((x, i) => ul.appendChild(el('li', {}, [el('div', { class: 'dato2' }, [el('span', { text: x.cantidad + ' × ' + x.codigo + ' · ' + x.prenda }),
+      el('span', {}, [pesos(M.red2(x.cantidad * x.precio)) + ' ', el('button', { type: 'button', class: 'quitar', text: 'Quitar', onclick: () => { lista.splice(i, 1); pintar(); alCambiar(); } })])])])));
+  };
+  const otra = () => { nueva = lineaPrenda(etq, conPrecio, etqPrecio); nueva.alCambiar = alCambiar; vaciar(hueco); hueco.appendChild(nueva.nodo); };
+  const anadir = el('button', { type: 'button', id: id + 'Otra', text: 'Añadir otra', onclick: () => {
+    if (!nueva.a) { enHoja('Elige la prenda antes de añadir otra.'); return; }
+    const d = nueva.datos(), cant = Math.floor(N.num(d.cantidad)), precio = precioDe(d);
+    if (!(cant >= 1)) { enHoja('Falta la cantidad de ' + M.prendaDe(nueva.a) + '.'); return; }
+    if (!(precio > 0)) { enHoja('Falta el precio de ' + M.prendaDe(nueva.a) + '.'); return; }
+    enHoja('');
+    lista.push({ codigo: nueva.a.codigo, prenda: M.prendaDe(nueva.a), cantidad: cant, precio: precio });
+    otra(); pintar(); alCambiar();
+  } });
+  otra();
+  return { nodo: el('div', { id: id }, [ul, hueco, anadir]),
+    hay: () => lista.length > 0 || !!nueva.a,
+    datos: () => lista.map(x => ({ codigo: x.codigo, cantidad: x.cantidad, precio: x.precio })).concat(nueva.a ? [nueva.datos()] : []),
+    paraCuenta: () => lista.map(x => ({ cantidad: x.cantidad, precio: x.precio })).concat(nueva.a ? [{ cantidad: nueva.datos().cantidad, precio: precioDe(nueva.datos()) }] : []) };
+}
 function fCambio() {
-  const r = lineaPrenda('La prenda que regresa', true, 'Lo que pagó por pieza'), l = lineaPrenda('La que se lleva', false);
+  let avisado = null;                        // el saldo a favor con el que ya se aviso: el segundo toque guarda
   const c = clienteCampos(null), p = formaDePago('Forma de pago de la diferencia', false), dif = el('div', { class: 'franja azul', id: 'cambioDif' }), obs = textoLibre('Opcional'), op = operacion();
-  const armar = ctx => N.cambio(ctx, { devuelve: [r.datos()], lleva: [l.datos()], forma: p.valor().forma, cliente: c.datos(), nticket: resumenHoy().siguienteTicket, obs: obs.value });
   const pintar = () => {
     vaciar(dif);
-    if (!(r.a && l.a)) { dif.appendChild(el('span', { text: 'Elige las dos prendas para ver la diferencia.' })); ver(p.nodo, true); return; }
-    const x = armar(ctxAhora()).diferencia || 0;
-    dif.appendChild(el('span', { text: 'Diferencia: ' + pesos(x) + (x > 0 ? ' (la paga la clienta)' : x < 0 ? ' (se le devuelve a la clienta)' : ' (parejo: sin forma de pago)') }));
-    ver(p.nodo, x !== 0);
+    if (!(r.hay() && l.hay())) { dif.appendChild(el('span', { text: 'Elige lo que regresa y lo que se lleva para ver la diferencia.' })); dif.className = 'franja azul'; ver(p.nodo, true); return; }
+    const x = N.cuentaCambio(r.paraCuenta(), l.paraCuenta()), d = x.diferencia;
+    dif.className = 'franja ' + (d < 0 ? 'ambar' : 'azul');
+    dif.appendChild(el('span', { text: 'Regresa ' + pesos(x.regresa) + ' · Se lleva ' + pesos(x.lleva) + ' · Diferencia: ' + pesos(Math.abs(d)) +
+      (d > 0 ? ' (la paga la clienta)' : d < 0 ? ' A FAVOR de la clienta. La política es no devolver dinero: solo cambio. Que se lleve algo más; si de todos modos se le devuelve, elige cómo.' : ' (parejo: sin forma de pago)') }));
+    ver(p.nodo, d !== 0);
+    p.nodo.querySelector('label').textContent = d < 0 ? 'Cómo se le devuelve la diferencia' : 'Forma de pago de la diferencia';
   };
-  r.alCambiar = pintar; l.alCambiar = pintar;
-  hoja('Cambio', [r.nodo, l.nodo, dif, c.nodo, p.nodo, campo('Observación', obs),
-    acciones('Cambiar', () => op(armar, x => 'Cambio guardado' + (x.diferencia ? ': diferencia ' + pesos(x.diferencia) : '')))]);
+  const r = ladoCambio('La prenda que regresa', true, 'Lo que pagó por pieza', () => pintar(), 'cambioRegresa'), l = ladoCambio('La que se lleva', false, '', () => pintar(), 'cambioLleva');
+  const armar = ctx => N.cambio(ctx, { devuelve: r.datos(), lleva: l.datos(), forma: p.valor().forma, cliente: c.datos(), nticket: resumenHoy().siguienteTicket, obs: obs.value });
+  hoja('Cambio', [el('p', { class: 'pie', text: 'Pueden ser varias prendas de cada lado: «Añadir otra» guarda la que está puesta y deja sitio para la siguiente.' }),
+    r.nodo, l.nodo, dif, c.nodo, p.nodo, campo('Observación', obs),
+    acciones('Cambiar', async () => {
+      const x = armar(ctxAhora());
+      if (x.ok && x.diferencia < 0 && avisado !== x.diferencia) {
+        avisado = x.diferencia;
+        enHoja('Queda un saldo a favor de la clienta de ' + pesos(-x.diferencia) + ' y la política es NO devolver dinero: solo cambio. Si de todos modos se le devuelve, toca otra vez.');
+        return;
+      }
+      await op(armar, y => 'Cambio guardado: ' + (y.diferencia > 0 ? 'la clienta pagó ' + pesos(y.diferencia) + ' de diferencia' : y.diferencia < 0 ? 'se le devolvieron ' + pesos(-y.diferencia) + ' a la clienta' : 'sin diferencia'));
+    })]);
   pintar();
 }
 function fDevolucion() {
@@ -311,16 +387,24 @@ const PASO_TXT = { ENTRADA: 'Marcar mi entrada', PAUSA: 'Salir a pausa', REGRESO
 const PASO_HECHO = { ENTRADA: 'Entrada marcada', PAUSA: 'Pausa marcada', REGRESO: 'Regreso marcado', SALIDA: 'Salida marcada' };
 function fTurno() {
   if (!S.vendedora) { elegirVendedora(); return; }
-  const nombre = S.vendedora.nombre, e = turnoDe(nombre), pasos = N.pasosDeTurno(e), op = operacion();
+  const nombre = S.vendedora.nombre, e = turnoDe(nombre), pasos = N.pasosDeTurno(e), op = operacion({ libre: true });
   const marcas = N.marcasDeTurno(S.filas, nombre, hoy()), ec = cajaHoy();
-  const botones = pasos.map(p => alTocar(el('button', { type: 'button', class: 'primario', 'data-paso': p, text: PASO_TXT[p] }),
-    () => op(ctx => N.turno(ctx, p, turnoDe(nombre)), r => PASO_HECHO[p] + ': ' + r.filas[0].hora.slice(0, 5))));
+  const marcar = p => op(ctx => N.turno(ctx, p, turnoDe(nombre)), r => PASO_HECHO[p] + ': ' + r.filas[0].hora.slice(0, 5));
+  // (W3.6) al marcar la SALIDA con la caja de hoy abierta se pregunta: cerrarla antes, o salir sin cerrarla (sigue otra vendedora)
+  const salir = async () => {
+    const c = cajaHoy();
+    if (!(c.abierta && !c.cerrada)) return marcar('SALIDA');
+    const otras = N.sigueEnTurno(N.turnos(S.filas, S.meta.vendedoras || [], hoy()), nombre);
+    enHojaCon('La caja de hoy sigue abierta. ' + (otras.length ? 'Sigue en turno ' + otras.join(' y ') + '.' : 'En esta tablet no queda nadie más en turno: si hoy ya no se vende, ciérrala antes de salir.'), [
+      el('button', { type: 'button', id: 'salirCerrar', text: 'Cerrar la caja', onclick: () => { if (!S.guardando) { cerrarHoja(); cerrarCaja(); } } }),
+      alTocar(el('button', { type: 'button', id: 'salirSinCerrar', text: 'Salir sin cerrarla' }), () => marcar('SALIDA'))]);
+  };
+  const botones = pasos.map(p => alTocar(el('button', { type: 'button', class: 'primario', 'data-paso': p, text: PASO_TXT[p] }), () => (p === 'SALIDA' ? salir() : marcar(p))));
   hoja(nombre, [
     el('p', { id: 'turnoEstado', text: nombre + ': ' + textoTurno(e) + '.' }),
     e.deOtroDia ? el('div', { class: 'franja ambar' }, [el('span', { text: 'Ese turno quedó abierto: no se cierra solo. Marca tu salida ahora si sigues aquí, o tu entrada de hoy; la hora que falte la pone gerencia.' })]) : null,
     marcas.length ? el('p', { class: 'pie', id: 'turnoMarcas', text: 'Hoy: ' + marcas.map(m => m.hora.slice(0, 5) + ' ' + m.tipo.toLowerCase()).join(' · ') }) : null,
     el('div', { class: 'menu', id: 'turnoPasos' }, botones),
-    (pasos.indexOf('SALIDA') >= 0 && ec.abierta && !ec.cerrada) ? el('p', { class: 'pie', text: 'La caja de hoy sigue abierta: si eres la última en salir, ciérrala antes.' }) : null,
     el('div', { class: 'acciones' }, [
       el('button', { type: 'button', text: 'Cerrar', onclick: () => { if (!S.guardando) cerrarHoja(); } }),
       el('button', { type: 'button', id: 'btnCambiarVend', text: 'Cambiar de vendedora', onclick: () => {
@@ -341,7 +425,7 @@ async function abrirCaja() {
 }
 function fCajaInicio() {
   const prop = N.propuestaInicio(S.filas, S.meta.vivo, hoy());
-  const monto = importe('Con cuánto empieza', prop ? prop.monto : ''), nota = textoLibre('Solo si no es lo mismo'), op = operacion();
+  const monto = importe('Con cuánto empieza', prop ? prop.monto : ''), nota = textoLibre('Solo si no es lo mismo'), op = operacion({ libre: true });
   monto.id = 'cajaMonto'; nota.id = 'cajaNota';
   hoja('Abrir la caja', [
     el('p', { class: 'pie', id: 'cajaPropuesta', text: prop ? 'El último fin de caja (' + fechaBonita(prop.dia) + ') fue de ' + pesos(prop.monto) + '. Cuenta el efectivo: si es eso, guarda; si no, escribe lo que hay y una nota.' :
@@ -356,7 +440,7 @@ async function cerrarCaja() {
   fCajaFin();
 }
 function fCajaFin() {
-  const ec = cajaHoy(), contado = importe('Lo que hay en la caja'), nota = textoLibre('Si no cuadra, por qué'), op = operacion(), vista = el('div', { id: 'arqueo' });
+  const ec = cajaHoy(), contado = importe('Lo que hay en la caja'), nota = textoLibre('Si no cuadra, por qué'), op = operacion({ libre: true }), vista = el('div', { id: 'arqueo' });
   contado.id = 'cajaContado'; nota.id = 'cajaNota';
   let avisado = null;                       // el contado con el que ya se dijo que no cuadra: el segundo toque cierra
   const otra = hayOtraTablet(), dt = S.meta.diaTraido, alDia = !!(dt && dt.dia === hoy() && Date.now() - dt.ms < 120000);
@@ -440,6 +524,9 @@ function verTicket(id) {
     anular,
     el('div', { class: 'acciones', id: 'ticketBotones' }, [
       el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja }),
+      N.ticketsParaAnadir({ tickets: [t] }).length ? el('button', { type: 'button', id: 'btnAnadirAEste', text: 'Añadir a este ticket', onclick: () => {
+        S.fijo = t; cerrarHoja(); verVista('vHoy'); pintarTicket(); aviso('Lo que cobres ahora se añade al ticket ' + t.etiqueta, 4000); $('caja').focus();
+      } }) : null,
       t.anulado ? null : el('button', { type: 'button', class: 'peligro', id: 'btnAnular', text: 'Anular', onclick: () => {
         if (!puede.ok) { enHoja('No se puede anular: ' + puede.porque + '.'); return; }
         ver(anular, true); ver($('ticketBotones'), false); motivo.focus();

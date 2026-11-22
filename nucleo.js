@@ -551,6 +551,60 @@
              estado: M.estadoArqueo(ini, cont, dif), cuadra: cont !== '' && ini !== '' && Math.abs(dif) < 0.01, cobrado: c.cobrado,
              netoTotal: c.netoTotal, doble: c.doble };
   }
+  /* (22/11, W3.6; David, tras su prueba en el iPad) SE PUEDE GUARDAR UNA OPERACION AHORA? et = estadoTurno de quien vende;
+     ec = estadoCaja de hoy. Devuelve lo PRIMERO que lo impide: { que, texto }.
+       'turno'   no esta en turno (no marco su entrada, o ya marco su salida): se arregla marcando la entrada.
+       'pausa'   esta en pausa: se arregla marcando el regreso.
+       'caja'    la caja de hoy no esta abierta.
+       'cerrada' la caja de hoy ya se cerro.
+       ''        nada lo impide.
+     La pantalla NO guarda con 'turno' ni 'pausa' (ofrece marcar el paso con un toque); con 'caja' y 'cerrada' avisa y pide
+     un segundo toque (puede ser la otra tablet la que abrio, o una clienta que llega despues del cierre). */
+  function puedeOperar(et, ec, hoy) {
+    var e = (et && et.estado) || 'fuera', h5 = function (x) { return txt(x).slice(0, 5); };
+    if (et && et.deOtroDia) {                               // el turno que quedo abierto otro dia no es el de hoy: hace falta la entrada de hoy
+      return { que: 'turno', texto: 'Tu turno del ' + txt(et.dia).slice(8, 10) + '/' + txt(et.dia).slice(5, 7) + ' quedó abierto y hoy no has marcado tu entrada: marca tu entrada de hoy para seguir.' };
+    }
+    if (e === 'pausa') return { que: 'pausa', texto: 'Estás en pausa' + (et.hora && et.dia === hoy ? ' desde las ' + h5(et.hora) : '') + ': marca tu regreso para seguir.' };
+    if (e !== 'dentro') {
+      return { que: 'turno', texto: (et && et.hora && et.dia === hoy ? 'Ya marcaste tu salida de hoy (' + h5(et.hora) + ')' : 'No has marcado tu entrada de hoy') + ': marca tu entrada para seguir.' };
+    }
+    if (!ec || !ec.abierta) return { que: 'caja', texto: 'La caja de hoy no está abierta.' };
+    if (ec.cerrada) return { que: 'cerrada', texto: 'La caja de hoy ya se cerró' + (ec.fin && ec.fin.hora ? ' a las ' + h5(ec.fin.hora) : '') + '.' };
+    return { que: '', texto: '' };
+  }
+  /* LOS MOVIMIENTOS DE LA CAJA de un dia, en su orden: el inicio, las entradas y salidas de efectivo y el cierre (los
+     cobros de los tickets no van aqui: estan en lo de hoy). [{ hora, que, monto, signo (+1 entra, -1 sale, 0 no mueve),
+     notas, vendedora, deFuera, id }] */
+  function movimientosCaja(filas, dia) {
+    return delDia(filas || [], dia).filter(function (f) { return f.clase === 'CAJA' || f.clase === 'EFECTIVO'; })
+      .sort(function (a, b) { return a.hora < b.hora ? -1 : a.hora > b.hora ? 1 : (a.id < b.id ? -1 : 1); })
+      .map(function (f) {
+        var que = f.clase === 'CAJA' ? (f.tipo === 'INICIO' ? 'Inicio de caja' : 'Cierre de caja') : (f.tipo === 'Salida' ? 'Salida de efectivo' : 'Entrada de efectivo');
+        return { hora: txt(f.hora), que: que, monto: M.N(f.monto), signo: f.clase === 'CAJA' ? 0 : (f.tipo === 'Salida' ? -1 : 1), notas: txt(f.notas), vendedora: txt(f.vendedora), deFuera: !!f.deFuera, id: f.id };
+      });
+  }
+  /* A QUE TICKETS DE HOY SE PUEDE ANADIR (David: 'anadir a un ticket anterior del mismo turno', no solo al ultimo): los
+     de venta de ESTA tablet, de hoy, sin anular y con los datos de la clienta; lo ultimo, arriba (como en resumen). */
+  function ticketsParaAnadir(res) {
+    return ((res && res.tickets) || []).filter(function (t) {
+      return !t.anulado && !t.deFuera && t.lineas.some(function (l) { return l.tipo === T.VENTA; }) && t.lineas.some(function (l) { return l.genero; });
+    });
+  }
+  /* QUIEN MAS SIGUE EN TURNO (para preguntar por la caja al marcar la salida): los nombres de las demas que estan dentro o
+     en pausa hoy en esta tablet. ts = turnos(...) */
+  function sigueEnTurno(ts, nombre) {
+    return (ts || []).filter(function (v) { return v.nombre !== nombre && (v.estado === 'dentro' || v.estado === 'pausa') && !v.deOtroDia; }).map(function (v) { return v.nombre; });
+  }
+  /* EL CAMBIO, EN NUMEROS, mientras se arma (varias prendas de cada lado): lo que regresa, lo que se lleva y la diferencia.
+     diferencia > 0: la paga la clienta; < 0: queda a su favor (la politica es no devolver dinero: se avisa, y se deja). */
+  function cuentaCambio(devuelve, lleva) {
+    var r = 0, l = 0;
+    (devuelve || []).forEach(function (d) { var c = entero(d.cantidad), p = num(d.precio); if (c >= 1 && p >= 0) r += M.monto(T.CAMBIO_DEVUELVE, c, p, 0); });
+    (lleva || []).forEach(function (d) { var c = entero(d.cantidad), p = num(d.precio), ds = vacio(d.descuento) ? 0 : num(d.descuento); if (c >= 1 && p >= 0 && ds >= 0) l += M.monto(T.CAMBIO_LLEVA, c, p, ds); });
+    return { regresa: M.red2(-r), lleva: M.red2(l), diferencia: M.red2(r + l) };
+  }
+
   /* LA COPIA DE LO GUARDADO, para sacarlo de la tablet por otro camino si un dia no se puede mandar: un texto (JSON) con
      lo que dice que tablet es y sus filas (las 28 columnas, el estado y el motivo si no se acepto), las mas viejas
      primero. que = 'todo', o lo que no esta mandado (por mandar y no aceptado). Las filas de otra tablet no van. La clave
@@ -827,9 +881,69 @@
     var f = fechaMx(ctx.ms);
     var m = { id: idOperacion(ctx), tipo: tipo, dia: f.dia, hora: f.hora, tienda: txt(ctx.tienda), dispositivo: txt(ctx.dispositivo), marca: txt(ctx.marca),
               version: txt(ctx.version), nota: limpio(d && d.nota).slice(0, INV_MAX_NOTA), lineas: invCopia(res.validas), codigos: res.codigos, piezas: res.piezas,
-              creadoMs: ctx.ms, estado: 'pendiente', error: '', detalle: '', revisar: [] };
+              creadoMs: ctx.ms, estado: 'pendiente', error: '', detalle: '', revisar: [], kg: txt(ctx.kg), dudoso: false };
     if (tipo === INV.LLEGADA) m.zona = txt(d.zona); else { m.de = txt(d.de); m.a = txt(d.a); }
     return m;
+  }
+  /* (22/11, W3.5) DE QUIEN ES CADA MOVIMIENTO. Cada gerente tiene SU clave y SU archivo de captura, y el servidor solo
+     reconoce un id dentro del archivo de ese gerente. Por eso un movimiento queda ATADO a la clave con la que se registro
+     (kg, una huella corta de la clave): con otra clave ni se manda ni se pregunta por el. Si no, en una tablet que usan
+     dos gerentes, lo mandado con la clave de A y preguntado con la de B daria NO ESTA y, mandado otra vez, entraria en
+     los dos archivos. La huella es FNV-1a de 32 bits (8 letras): sirve para comparar, no guarda ningun secreto (la clave
+     ya esta en el aparato). Un movimiento sin kg (de la version anterior) es de la clave que haya. */
+  function invHuella(clave) {
+    var s = txt(clave), h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return s ? ('0000000' + h.toString(16)).slice(-8) : '';
+  }
+  function invEsDe(m, kg) { return !!m && (!m.kg || m.kg === txt(kg)); }
+  /* SE SABE QUE EL SERVIDOR NO LO ESCRIBIO? Estas respuestas salen antes de escribir nada: */
+  var INV_NO_ESCRITO = ['op', 'claveG', 'clave', 'aparato', 'cuerpo', 'version', 'forma', 'zona', 'lleno'];
+  /* dudoso: alguna vez se intento mandar y no se supo que paso (sin respuesta, 'ocupado' o algo que no se entiende): puede
+     estar escrito. Queda marcado para siempre. Uno de la version anterior (sin la marca) se juzga por su ultimo error. */
+  function invDudoso(m) { return m.dudoso === true || (m.dudoso === undefined && !!m.error && INV_NO_ESCRITO.indexOf(m.error) < 0); }
+  /* DEVOLVER A LA LISTA: solo lo que seguro no esta en el servidor: por mandar o no aceptado ('forma', 'zona'), y sin duda */
+  function invPuedeVolver(m) { return !!m && (m.estado === 'pendiente' || m.estado === 'rechazada') && !invDudoso(m); }
+  function invDevolver(lista, m) {
+    var out = invCopia(lista);
+    (m && m.lineas || []).forEach(function (l) { out = invSumar(out, l.codigo, l.cantidad); });
+    return out;
+  }
+  /* UNA LINEA 'POR REVISAR' PUEDE SER DE DOS CLASES (W3.5b), y se arreglan distinto:
+     - DE FILA: su fila de la hoja de captura sigue sin Estado (el molde la bloqueo al escribirla, o se quedo sin su Listo). Se
+       arregla EN ESA FILA: corregirla y marcar Listo otra vez la devuelve a la cola (el extremo la da EN COLA y luego APLICADA).
+     - DEL DIRECTOR: el la dejo por revisar con su Estado; esa fila NO se vuelve a leer nunca: hay que registrarla otra vez.
+     Se distinguen por el texto del extremo (los dos unicos que da para una fila sin Estado). */
+  function invDeFila(detalle) { var d = txt(detalle); return /^la hoja de captura dice/i.test(d) || /no tiene Listo/i.test(d); }
+  /* POR QUIEN SE PREGUNTA AL SERVIDOR (W3.5b): por lo que esta en la cola ('enviada') y, durante INV_SIGUE_MS, por lo que
+     quedo 'por revisar' con alguna linea DE FILA (lo unico que puede cambiar). */
+  var INV_SIGUE_MS = 7 * 24 * 3600000;
+  function invSeSigue(m, ahoraMs) {
+    if (!m) return false;
+    if (m.estado === 'enviada') return true;
+    if (m.estado !== 'revisar' || ahoraMs - (m.enviadaMs || m.creadoMs || 0) >= INV_SIGUE_MS) return false;
+    return (m.revisar || []).some(function (l) { return !!l && invDeFila(l.detalle); });
+  }
+  /* por cuales se pregunta, en su orden: primero la cola y despues lo por revisar (una llamada lleva hasta 50 ids). kg: la
+     huella de la clave de gerencia puesta en el aparato (solo los de esa clave) */
+  function invPorPreguntar(movs, kg, ahoraMs) {
+    var s = (movs || []).filter(function (m) { return invSeSigue(m, ahoraMs) && invEsDe(m, kg); });
+    return s.filter(function (m) { return m.estado === 'enviada'; }).concat(s.filter(function (m) { return m.estado !== 'enviada'; }));
+  }
+  /* CADA CUANTO PREGUNTAR: seguido al principio (el director tarda 1 o 2 minutos) y cada vez menos si la cola tarda (0 = no
+     hay por que preguntar). movs: los que se siguen de esta clave (invSeSigue). El ritmo lo marca lo mas nuevo de la cola;
+     lo 'por revisar' se sigue sin prisa (si es lo unico que queda, al paso lento). */
+  var INV_PASOS = [[5 * 60000, 20000], [60 * 60000, 120000]], INV_LENTO = 15 * 60000;
+  function invCadaCuanto(movs, ahoraMs) {
+    var joven = Infinity, hay = false;
+    (movs || []).forEach(function (m) {
+      hay = true;
+      if (m.estado === 'revisar') return;
+      var t = Math.max(0, ahoraMs - (m.enviadaMs || m.creadoMs || 0)); if (t < joven) joven = t;
+    });
+    if (!hay) return 0;
+    for (var i = 0; i < INV_PASOS.length; i++) if (joven < INV_PASOS[i][0]) return INV_PASOS[i][1];
+    return INV_LENTO;
   }
   /* lo que viaja al servidor: el movimiento sin lo que solo le sirve al aparato */
   function invCuerpo(m) {
@@ -842,30 +956,40 @@
      - 'forma' o 'zona': ESTE movimiento no vale tal como va: 'rechazada', no se manda mas.
      - 'op' (el servidor aun no recibe inventario), 'claveG', 'clave', 'aparato', 'cuerpo', 'lleno' (la hoja de captura
        de ese gerente no tiene filas libres): sigue 'pendiente' y no se reintenta sola hasta que alguien haga algo.
-       Lo demas: 'pendiente' y se reintenta. */
+       Lo demas: 'pendiente' y se reintenta.
+     'dudoso' (W3.5): true si tras este intento NO se sabe si el servidor lo escribio (sin respuesta, 'ocupado', algo que
+     no se entiende); false si se sabe que no (las de INV_NO_ESCRITO) o que si (recibido). */
   function invTrasMandar(r, m) {
-    if (!r || typeof r !== 'object') return { estado: 'pendiente', error: 'sin respuesta', parar: false, detalle: '' };
+    if (!r || typeof r !== 'object') return { estado: 'pendiente', error: 'sin respuesta', parar: false, detalle: '', dudoso: true };
     if (!r.ok) {
-      var e = txt(r.error) || 'rechazo';
-      if (e === 'forma' || e === 'zona') return { estado: 'rechazada', error: e, parar: false, detalle: txt(r.detalle) };
-      return { estado: 'pendiente', error: e, parar: e === 'op' || e === 'claveG' || e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'lleno', detalle: txt(r.detalle) };
+      var e = txt(r.error) || 'rechazo', seguro = INV_NO_ESCRITO.indexOf(e) >= 0;
+      if (e === 'forma' || e === 'zona') return { estado: 'rechazada', error: e, parar: false, detalle: txt(r.detalle), dudoso: false };
+      return { estado: 'pendiente', error: e, parar: e === 'op' || e === 'claveG' || e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'lleno', detalle: txt(r.detalle), dudoso: !seguro };
     }
-    if (txt(r.recibido) !== m.id) return { estado: 'pendiente', error: 'respuesta incompleta', parar: false, detalle: '' };
-    return { estado: 'enviada', error: '', parar: false, detalle: '' };
+    if (txt(r.recibido) !== m.id) return { estado: 'pendiente', error: 'respuesta incompleta', parar: false, detalle: '', dudoso: true };
+    return { estado: 'enviada', error: '', parar: false, detalle: '', dudoso: false };
   }
   /* lo que el servidor dice de un movimiento ya mandado. e: { id, estado: 'EN COLA' | 'APLICADA' | 'POR REVISAR' | 'PARTE' |
-     'NO ESTA', detalle, lineas: [{ codigo, estado, detalle }] }. Devuelve null si no cambia nada (sigue en la cola) o
-     { estado: 'aplicada' | 'revisar' | 'pendiente', detalle, revisar: [{ codigo, detalle }] }. 'PARTE': unas lineas
-     entraron y otras no. 'NO ESTA': el servidor no lo tiene: se manda otra vez (su id impide que entre dos veces). */
+     'NO ESTA', detalle, lineas: [{ codigo, estado, detalle }] }. Devuelve null si no cambia nada (sigue como estaba) o
+     { estado: 'aplicada' | 'revisar' | 'enviada', detalle, revisar: [{ codigo, detalle }] }. 'PARTE': unas lineas
+     entraron y otras no. 'NO ESTA' (W3.5): el servidor lo recibio y ahora, con ESTA clave, no lo encuentra (se registro
+     con la de otro gerente, o alguien borro su apunte): NO se manda otra vez sola, porque el id solo protege dentro del
+     archivo de un gerente y podria entrar dos veces; sigue 'enviada' con ese aviso y se sigue preguntando. */
+  var INV_NO_ESTA = 'el servidor no lo encuentra con esta clave de gerencia';
   function invTrasEstado(m, e) {
     if (!e || typeof e !== 'object' || txt(e.id) !== m.id) return null;
-    var que = txt(e.estado), ls = Array.isArray(e.lineas) ? e.lineas : [];
+    var que = txt(e.estado), ls = Array.isArray(e.lineas) ? e.lineas : [], rev = m.estado === 'revisar';
     if (que === 'APLICADA') return { estado: 'aplicada', detalle: txt(e.detalle), revisar: [] };
     if (que === 'POR REVISAR' || que === 'PARTE') {
-      return { estado: 'revisar', detalle: txt(e.detalle),
-               revisar: ls.filter(function (l) { return l && txt(l.estado) === 'POR REVISAR'; }).map(function (l) { return { codigo: txt(l.codigo), detalle: txt(l.detalle) }; }) };
+      var t = { estado: 'revisar', detalle: txt(e.detalle),
+                revisar: ls.filter(function (l) { return l && txt(l.estado) === 'POR REVISAR'; }).map(function (l) { return { codigo: txt(l.codigo), detalle: txt(l.detalle) }; }) };
+      return rev && txt(m.detalle) === t.detalle && JSON.stringify(m.revisar || []) === JSON.stringify(t.revisar) ? null : t;   /* sigue igual */
     }
-    if (que === 'NO ESTA') return { estado: 'pendiente', detalle: 'el servidor no lo tiene: se manda otra vez', revisar: [] };
+    /* (W3.5b) lo que estaba 'por revisar': si el servidor lo da EN COLA, el gerente lo arreglo en su hoja y lo marco otra
+       vez: vuelve a la cola. Si ya no lo encuentra (lo archivaron o lo borraron), se queda como estaba. */
+    if (rev) return que === 'EN COLA' ? { estado: 'enviada', detalle: '', revisar: [] } : null;
+    if (que === 'NO ESTA') return m.detalle === INV_NO_ESTA ? null : { estado: 'enviada', detalle: INV_NO_ESTA, revisar: [] };
+    if (m.detalle === INV_NO_ESTA) return { estado: 'enviada', detalle: '', revisar: [] };   /* volvio a aparecer: sigue en la cola */
     return null;
   }
 
@@ -880,6 +1004,9 @@
     colorProveedor: colorProveedor, proveedorDe: proveedorDe, proveedoresDe: proveedoresDe,
     num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas,
     INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen,
-    invZonas: invZonas, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado
+    invZonas: invZonas, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
+    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
+    INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
+    INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila
   };
 });

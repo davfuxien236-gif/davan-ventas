@@ -1,7 +1,7 @@
 // sw.js - guarda la pantalla en la tablet para que abra sin red.
 // El extremo (otra direccion) NO pasa por aqui: las filas y el catalogo van directo.
 'use strict';
-const VERSION = 'w3-1-a6603bbd';
+const VERSION = 'w3-1-62cca6a2';
 const CACHE = 'davan-venta-' + VERSION;
 const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './modelo.js', './nucleo.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
 
