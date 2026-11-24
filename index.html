@@ -43,6 +43,7 @@
   main { padding-block:12px 24px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); max-width:1240px; margin:0 auto; }
   h1 { font-size:24px; margin:8px 0 12px; text-wrap:balance; }
   h2 { font-size:14px; letter-spacing:.05em; text-transform:uppercase; color:var(--suave); margin:18px 0 8px; }
+  .exis { color:var(--tinta); font-weight:600; }   /* (W4) las existencias en la busqueda: que se lean */
   .tarjeta { background:var(--tarjeta); border:1px solid var(--linea); border-radius:12px; padding:14px; }
   label { display:block; font-size:14px; color:var(--suave); margin:10px 0 4px; }
   input, select, button, textarea { font:inherit; color:inherit; }
@@ -236,14 +237,16 @@
     </div>
     <ul id="res"></ul>
     <div class="pie" id="resPie"></div>
+    <div class="pie" id="exisPie"></div>
   </section>
 
   <section id="vInv" class="oculto">
     <div id="invFranjas"></div>
     <div class="inv">
       <div class="tarjeta">
-        <h2 style="margin-top:0">La lista</h2>
+        <h2 style="margin-top:0" id="invTituloLista">La lista</h2>
         <div class="pie" id="invQuien" style="margin:-4px 0 8px"></div>
+        <div id="recCab" class="franja azul oculto" style="margin:0 0 10px"><span id="recTitulo"></span><button id="recDejar" type="button">Dejar de recibir</button></div>
         <div class="barra">
           <input id="invCaja" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false"
                  enterkeyhint="search" placeholder="Código o nombre" aria-label="Código o nombre">
@@ -254,6 +257,7 @@
         <div id="invVacio" class="pie" style="padding:14px 0">Escanea las etiquetas o escribe un código. Cada lectura suma 1; toca la cantidad para escribirla.</div>
         <ul id="invLista"></ul>
         <div class="invRes" id="invCuenta" style="margin:12px 0"></div>
+        <div class="acciones" style="margin-bottom:10px"><button id="recEmpezar" type="button">Recibir un traspaso…</button><button id="recTodo" type="button" class="oculto">Lo que falta por tocar, completo</button></div>
         <div class="acciones"><button id="invVaciar" type="button">Vaciar la lista</button><button id="invRegistrar" class="primario" type="button" disabled>Registrar…</button></div>
       </div>
       <div class="tarjeta">

@@ -157,11 +157,32 @@ function programarReintento() {
 // Al abrir, cada 15 min y a mano: el catalogo, los apartados, las listas y las vendedoras, si el sello cambio.
 async function guardarPaquete(r) {
   const meta = { sello: r.sello, tiendaInfo: r.tienda, listas: r.listas, vendedoras: r.vendedoras, colores: r.colores, p6: r.p6, apartados: r.apartados,
-                 apartadosAl: r.apartadosAl || '', catalogoMs: Date.now(), catalogoN: r.catalogo.length, zonas: Array.isArray(r.zonas) ? r.zonas : null };
+                 apartadosAl: r.apartadosAl || '', catalogoMs: Date.now(), catalogoN: r.catalogo.length, zonas: Array.isArray(r.zonas) ? r.zonas : null,
+                 tipos: Array.isArray(r.tipos) ? r.tipos.map(String) : null };      // (W4, 23/11) lo que el extremo sabe recibir (su 'c')
   await DB.paqueteGuardar(r.catalogo, meta);
   Object.assign(S.meta, meta);
   ponerCatalogo(r.catalogo);
   if (!$('vInv').classList.contains('oculto')) pintarInv();      // el catalogo o las zonas nuevas, tambien en Inventario
+}
+// (W4; contrato v3, 3 i) LAS EXISTENCIAS PARA LA BUSQUEDA: vienen en 'bajar', aparte del catalogo y con su sello. Se guardan
+// (se usan sin red) con la hora en que se bajaron. Un extremo de antes no las manda: se queda lo que hubiera.
+async function guardarExis(x) {
+  if (!x || typeof x !== 'object') return;
+  const nuevo = N.exisLimpio(x);
+  if (!nuevo && !(x.igual && S.meta.exis)) return;
+  S.meta.exisMs = Date.now();
+  if (nuevo) { S.meta.exis = nuevo; S.exMemo = null; await DB.metaSet({ exis: nuevo, exisMs: S.meta.exisMs }); }
+  else await DB.metaSet({ exisMs: S.meta.exisMs });
+}
+// lo que hace falta para ensenarlas, hecho una vez mientras no cambien las existencias, las filas de la tablet o el dia
+function exisDatos() {
+  const ex = S.meta.exis;
+  if (!S.cfg || !ex || !Array.isArray(ex.zonas) || !ex.zonas.length) return null;
+  const k = ex.sello + '|' + S.filas.length + '|' + hoy() + '|' + (S.meta.zonas ? S.meta.zonas.length : 0) + '|' + S.cfg.tienda;
+  if (!S.exMemo || S.exMemo.k !== k) {
+    S.exMemo = { k, idx: N.exisIndice(ex), zt: N.exisZonasDe(S.meta.zonas, S.cfg.tienda), pend: N.exisPendiente(S.filas, (ex.cortes || {})[S.cfg.tienda] || '', hoy()) };
+  }
+  return S.exMemo;
 }
 function ponerCatalogo(filas) {
   S.cat = M.indice(filas); S.arts = Array.from(S.cat.values());
@@ -173,7 +194,7 @@ async function bajar(aMano, ms) {
   S.bajando = true;
   try {
     let r = null;
-    try { r = await llamar('bajar', { sello: S.meta.sello || '' }, ms || 45000); } catch (e) { r = null; }
+    try { r = await llamar('bajar', { sello: S.meta.sello || '', exis: (S.meta.exis && S.meta.exis.sello) || '' }, ms || 45000); } catch (e) { r = null; }   // (W4) exis: el sello de las existencias que tiene (contrato v3, 3 i)
     if (!r) { if (aMano) aviso('El servidor no contestó: se queda el catálogo que hay'); return; }
     await alResponder(r);
     if (!r.ok) {
@@ -185,6 +206,7 @@ async function bajar(aMano, ms) {
     S.versionVieja = false;
     S.meta.vivo = r.vivo || null; S.meta.bajadoMs = Date.now();
     await DB.metaSet({ vivo: S.meta.vivo, bajadoMs: S.meta.bajadoMs });
+    await guardarExis(r.exis);
     if (!r.igual && Array.isArray(r.catalogo)) {
       const hay = S.meta.catalogoN || 0;
       if (!r.catalogo.length || (hay > 100 && r.catalogo.length < hay / 2 && S.catalogoCortoVisto !== r.sello)) {
@@ -333,12 +355,13 @@ function pintarFranjas() {
 function codigoLimpio(s) { return String(s || '').trim().toUpperCase().slice(0, 40).trim(); }
 function etiquetaArt(a) { return M.prendaDe(a); }
 function precioArt(a) { const p = M.precioDe(a); return p > 0 ? pesos(p) : 'sin precio'; }
+// (W4) lo de esta tienda (con lo vendido aqui ya restado) y las demas zonas de la region que tengan algo; '' si no hay datos
 function existencias(a) {
-  const t = a.existTienda, b = a.existBodega, partes = [];
-  if (t !== '' && t !== undefined && t !== null) partes.push('tienda ' + t);
-  if (b !== '' && b !== undefined && b !== null) partes.push('bodega ' + b);
-  return partes.length ? partes.join(' · ') + ' (al último corte)' : '';
+  const d = exisDatos();
+  return d ? N.exisTexto(N.exisDe(a.codigo, S.meta.exis, d.idx, d.zt, d.pend)) : '';
 }
+function exisPie() { return exisDatos() ? N.exisPie(S.meta.exis, S.meta.exisMs || 0, S.cfg.tienda, Date.now()) : ''; }
+function exisChip(a) { const x = existencias(a); return x ? el('span', { class: 'exis', text: x }) : null; }
 // W3.1: la etiqueta del proveedor con su color (el de la tabla 'colores' del paquete o, si no lo trae, el fijo de su
 // nombre). null si no se sabe de quien es. El color se pone por el estilo del elemento, ya comprobado por el nucleo.
 function chipProv(nombre) {
@@ -356,7 +379,7 @@ function pintarSug() {
   r.lista.forEach(a => {
     ul.appendChild(el('li', {}, [el('button', { type: 'button', onclick: () => { alTicket(a); $('caja').value = ''; pintarSug(); $('caja').focus(); } }, [
       el('span', { class: 'precio', text: precioArt(a) }), el('span', { text: etiquetaArt(a) }), el('br'),
-      el('small', {}, [a.codigo + ' · ', chipProv(a.proveedor), existencias(a) ? ' · ' + existencias(a) : ''])])]));
+      el('small', {}, [a.codigo + ' · ', chipProv(a.proveedor), exisChip(a) ? ' · ' : '', exisChip(a)])])]));
   });
   if (r.total > r.lista.length) ul.appendChild(el('li', { class: 'pie', text: 'Hay ' + r.total + ': escribe más, o usa Buscar.' }));
   if (!r.total) {
@@ -381,9 +404,6 @@ function alTicketPorCodigo(txt) {
 }
 function montoLinea(l) { return M.monto(M.TIPO.VENTA, l.cantidad, isFinite(l.precio) ? l.precio : 0, l.descuento || 0); }
 function totalTicket() { return M.red2(S.ticket.reduce((s, l) => s + montoLinea(l), 0)); }
-function ultimoTicketDeVenta() {
-  return resumenHoy().tickets.find(t => !t.anulado && !t.deFuera && t.lineas.some(l => l.tipo === M.TIPO.VENTA) && t.lineas.some(l => l.genero)) || null;
-}
 function pintarTicket() {
   const ul = $('tk'); vaciar(ul);
   ver($('tkVacio'), !S.ticket.length);
@@ -500,11 +520,12 @@ function pintarRes() {
   const r = N.buscar(S.arts, $('bCaja').value, 60, { categoria: $('bCat').value, proveedor: $('bProv').value });
   r.lista.forEach(a => {
     ul.appendChild(el('li', {}, [
-      el('div', {}, [el('div', { text: etiquetaArt(a) }), el('small', { class: 'pie' }, [a.codigo + ' · ', chipProv(a.proveedor), ' · ' + (a.categoria || '') + (existencias(a) ? ' · ' + existencias(a) : '')])]),
+      el('div', {}, [el('div', { text: etiquetaArt(a) }), el('small', { class: 'pie' }, [a.codigo + ' · ', chipProv(a.proveedor), ' · ' + (a.categoria || '') + (exisChip(a) ? ' · ' : ''), exisChip(a)])]),
       el('div', {}, [el('span', { class: 'precio', text: precioArt(a) + ' ' }), el('button', { type: 'button', text: 'Al ticket', onclick: () => { alTicket(a); aviso('En el ticket: ' + etiquetaArt(a)); } })])]));
   });
   $('resPie').textContent = !$('bCaja').value.trim() && !$('bCat').value && !$('bProv').value ? 'Escribe un código o un nombre, o elige una categoría o un proveedor.' :
     r.total ? (r.total > r.lista.length ? 'Se ven ' + r.lista.length + ' de ' + r.total + ': escribe más.' : r.total + ' artículo(s).') : 'Nada con eso en el catálogo de esta tablet.';
+  $('exisPie').textContent = exisPie();                 // (W4) de cuando son las existencias que se ven
 }
 function verVista(id) {
   ['vConfig', 'vQuien', 'vHoy', 'vBuscar', 'vInv'].forEach(v => ver($(v), v === id));
@@ -587,7 +608,7 @@ async function guardarConfig() {
         vaciar(av); av.appendChild(el('div', { class: 'franja ambar' }, [el('span', { text: 'El servidor no contestó. Probando otra vez (' + i + ' de 3)…' })]));
         await new Promise(ok => setTimeout(ok, 2000));
       }
-      try { r = await llamar('bajar', { sello: '' }, 60000, cfg); } catch (e) { r = null; fallo = porQueFallo(e); if (e && e.name === 'AbortError') break; }
+      try { r = await llamar('bajar', { sello: '', exis: '' }, 60000, cfg); } catch (e) { r = null; fallo = porQueFallo(e); if (e && e.name === 'AbortError') break; }
     }
     vaciar(av);
     if (!r) {
@@ -601,6 +622,7 @@ async function guardarConfig() {
     S.meta.marca = r.marca || ''; S.meta.vivo = r.vivo || null;
     await alResponder(r);
     await guardarPaquete(r);
+    await guardarExis(r.exis);      // (W4) las existencias, ya al preparar la tablet (antes no llegaban hasta el 'bajar' siguiente: 15 minutos sin ellas)
     elegirVendedora();
   } catch (e) { decir('No se pudo preparar (' + (e && (e.name || e.message)) + ').'); }
   finally { b.disabled = false; }
@@ -680,5 +702,6 @@ window.__filasTodas = () => S.filas.map(f => Object.assign({}, f));             
 window.__traerDia = () => traerDia().then(x => { pintarTodo(); return x; });
 window.__trayendo = () => S.trayendo || S.bajando;
 window.__mandar = () => mandar(true);
+window.__exis = () => (S.meta.exis ? { sello: S.meta.exis.sello, zonas: S.meta.exis.zonas, n: S.meta.exis.filas.length, cortes: S.meta.exis.cortes, ms: S.meta.exisMs || 0, catalogoMs: S.meta.catalogoMs || 0 } : null);   // (W4) las existencias guardadas
 window.__bajar = () => bajar(true);
 if (!window.__arranqueAparte) window.addEventListener('DOMContentLoaded', iniciar);     // la demo arranca por su cuenta (demo.js)
