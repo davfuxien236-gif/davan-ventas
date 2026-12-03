@@ -144,7 +144,8 @@ function pintarInv() {
 
 // ------------------------------------------------------------------------------- (W4) RECIBIR UN TRASPASO POR ESCANEO
 // El gerente elige un traspaso que esta en camino, escanea lo que llego y dice en que zona entra. Solo se mandan las lineas
-// tocadas; las demas siguen en camino. Lo que falta de una linea tocada se da por NO LLEGADO (y ya no se puede recibir).
+// tocadas; las demas siguen en camino. (W4.1) Lo que falta de una linea tocada TAMBIEN sigue en camino (se recibe despues, o en
+// otra zona); lo que no llego se dice a proposito: el destino 'Perdida'.
 async function recCambiar(lista, nuevo) {
   const I = invDatos(), antes = I.rec.lista;
   I.rec.lista = lista; S.invNuevo = nuevo || '';
@@ -154,34 +155,32 @@ async function recCambiar(lista, nuevo) {
 function recLeido(k) {
   const I = invDatos(), a = M.buscar(S.cat, k), s = N.recSumar(I.rec.lista, k), l = s.lista.filter(x => x.codigo === String(k).toUpperCase())[0];
   if (s.que === 'no viene') { aviso(k + ' no viene en este traspaso: no cuenta aquí', 2500); invPitar(false); return; }
-  if (s.que === 'de mas') { aviso('De ' + l.codigo + ' salieron ' + l.enviadas + ' y ya están todas: la pieza de más no entra aquí', 3000); invPitar(false); return; }
+  if (s.que === 'de mas') { aviso('De ' + l.codigo + ' hay ' + l.enviadas + ' en camino y ya están todas: la pieza de más no entra aquí', 3000); invPitar(false); return; }
   aviso('+1 · ' + l.codigo + (a ? ' · ' + M.prendaDe(a) : '') + ' · van ' + l.recibidas + ' de ' + l.enviadas, 1800);
   invPitar(true);
   return recCambiar(s.lista, l.codigo);
 }
 function recLinea(l) {
-  const I = invDatos(), a = M.buscar(S.cat, l.codigo), tocada = l.recibidas !== null && l.recibidas !== undefined;
+  const I = invDatos(), a = M.buscar(S.cat, l.codigo), tocada = l.recibidas !== null && l.recibidas !== undefined && l.recibidas > 0;   // (W4.1) un 0 guardado por la version anterior es sin tocar
   const inp = el('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '–', 'aria-label': 'Recibidas de ' + l.codigo });
   inp.value = tocada ? String(l.recibidas) : '';
   inp.addEventListener('focus', () => inp.select());
   inp.addEventListener('change', () => {
     const p = N.recPoner(I.rec.lista, l.codigo, inp.value.trim());
-    if (!p.ok) { aviso('Recibidas: un número entero de 0 a ' + l.enviadas + ' (las que salieron)'); inp.value = tocada ? String(l.recibidas) : ''; return; }
+    if (!p.ok) { aviso('Recibidas: un número entero de 1 a ' + l.enviadas + ' (las que hay en camino); vacía, sin tocar'); inp.value = tocada ? String(l.recibidas) : ''; return; }
     recCambiar(p.lista);
   });
   const menos = el('button', { type: 'button', text: '−', 'aria-label': 'Una menos de ' + l.codigo, onclick: () => recCambiar(N.recSumar(I.rec.lista, l.codigo, -1).lista) });
   const mas = el('button', { type: 'button', text: '+', 'aria-label': 'Una más de ' + l.codigo, onclick: () => {
     const s = N.recSumar(I.rec.lista, l.codigo, 1);
-    if (s.que) { aviso('De ' + l.codigo + ' salieron ' + l.enviadas + ': no pueden llegar más'); return; }
+    if (s.que) { aviso('De ' + l.codigo + ' hay ' + l.enviadas + ' en camino: no pueden llegar más'); return; }
     recCambiar(s.lista, l.codigo);
   } });
-  const nFal = l.enviadas - l.recibidas;   // (W4) en singular cuando es una
-  const estado = !tocada ? 'sin tocar: se queda en camino' : l.recibidas === l.enviadas ? 'completa' :
-    l.recibidas === 0 ? (l.enviadas === 1 ? 'no llegó: se da por NO LLEGADA' : 'no llegó ninguna: las ' + l.enviadas + ' se dan por NO LLEGADAS') :
-    (nFal === 1 ? 'falta 1: se da por NO LLEGADA' : 'faltan ' + nFal + ': se dan por NO LLEGADAS');
-  const que = el('div', { class: 'que' }, [l.codigo + (a ? ' · ' + M.prendaDe(a) : ''), el('small', { text: 'Salieron ' + l.enviadas + ' · ' + estado })]);
+  const nQ = l.enviadas - l.recibidas;   // (W4.1) lo que no se marca sigue en camino; en singular cuando es una
+  const estado = !tocada ? 'sin tocar: se queda en camino' : l.recibidas === l.enviadas ? 'completa' : (nQ === 1 ? 'queda 1 en camino' : 'quedan ' + nQ + ' en camino');
+  const que = el('div', { class: 'que' }, [l.codigo + (a ? ' · ' + M.prendaDe(a) : ''), el('small', { text: 'En camino ' + l.enviadas + ' · ' + estado })]);
   const comp = el('button', { type: 'button', class: 'quitar', text: 'Completa', onclick: () => recCambiar(N.recCompletar(I.rec.lista, l.codigo), l.codigo) });
-  return el('li', { class: (!tocada ? 'cero' : l.recibidas < l.enviadas ? 'sinalta' : '') + (S.invNuevo === l.codigo ? ' nuevo' : ''), 'data-c': l.codigo, 'data-r': tocada ? String(l.recibidas) : '' },
+  return el('li', { class: (!tocada ? 'cero' : '') + (S.invNuevo === l.codigo ? ' nuevo' : ''), 'data-c': l.codigo, 'data-r': tocada ? String(l.recibidas) : '' },      // (W4.1) la linea a medias ya no va en rojo: lo que falta sigue en camino
     [el('div', { class: 'cant' }, [menos, inp, mas]), que, comp]);
 }
 const recFecha = t => (/^\d{4}-\d{2}-\d{2}$/.test(String(t || '')) ? fechaBonita(t) : String(t || ''));
@@ -194,21 +193,20 @@ function pintarRec() {
   vaciar(ul);
   rec.lista.forEach(l => ul.appendChild(recLinea(l)));            // en el orden del traspaso
   ver($('invVacio'), false);
-  // (W4) cada numero con lo que cuenta: piezas que llegan, piezas que se dan por no llegadas y lineas que se quedan en camino
-  $('invCuenta').textContent = invPl(R.lineas.length, 'línea tocada', 'líneas tocadas') + ' de ' + rec.lista.length + ' · ' + (R.piezas === 1 ? 'llega 1 pieza' : 'llegan ' + R.piezas + ' piezas') +
-    (R.piezasFaltan ? ' · ' + invPl(R.piezasFaltan, 'pieza se da por no llegada', 'piezas se dan por no llegadas') : '') +
+  // (W4.1) cada numero con lo que cuenta: piezas marcadas, piezas de lineas tocadas que siguen en camino y lineas enteras que se quedan
+  $('invCuenta').textContent = invPl(R.lineas.length, 'línea tocada', 'líneas tocadas') + ' de ' + rec.lista.length + ' · ' + (R.piezas === 1 ? '1 pieza marcada' : R.piezas + ' piezas marcadas') +
+    (R.piezasQuedan ? ' · de lo tocado ' + invPl(R.piezasQuedan, 'sigue', 'siguen') + ' en camino' : '') +
     (R.sinTocar ? ' · ' + invPl(R.sinTocar, 'línea se queda', 'líneas se quedan') + ' en camino' : '');
   $('invRegistrar').disabled = !R.lineas.length; $('invRegistrar').textContent = 'Recibir…';
   ver($('invVaciar'), false); ver($('recEmpezar'), false); ver($('recTodo'), true); $('recTodo').disabled = !R.sinTocar;
   ver($('recCab'), true);
-  $('recTitulo').textContent = 'Recibiendo el traspaso ' + rec.op.numero + ': de ' + rec.op.de + ' a ' + rec.op.a + (rec.op.enviado ? ' · salió el ' + recFecha(rec.op.enviado) : '') + '. Escanea lo que llegó.';
+  $('recTitulo').textContent = 'Recibiendo el traspaso ' + rec.op.numero + ': de ' + rec.op.de + ' a ' + rec.op.a + (rec.op.enviado ? ' · salió el ' + recFecha(rec.op.enviado) : '') + '. Escanea lo que llegó: lo que no marques sigue en camino.';
   $('invTituloLista').textContent = 'Recibir un traspaso';
 }
-// los codigos de una operacion que este aparato ya registro y que aun no se aplican (siguen saliendo en 'enCamino')
-function recYa(numero) {
-  const ya = {};
-  invDatos().movs.forEach(m => { if (m.tipo === N.INV.RECIBIR && m.operacion === numero && invVivo(m) && invMio(m)) m.lineas.forEach(l => { ya[String(l.codigo).toUpperCase()] = true; }); });
-  return ya;
+// (W4.1) lo que queda por recibir de una operacion: lo que esta en camino MENOS las piezas que este aparato ya registro con esta
+// clave y que aun no se aplican (el extremo las sigue contando en 'enCamino')
+function recQuedanAqui(o) {
+  return N.recQuedan(o, N.recRegistradas(invDatos().movs.filter(m => invVivo(m) && invMio(m)), o.numero));
 }
 async function recEmpezar() {
   const I = invDatos();
@@ -234,11 +232,11 @@ function recElegirHoja(fallo) {
   const I = invDatos(), C = I.camino, aqui = o => (S.cfg && o.a === S.cfg.tienda ? 1 : 0);
   const ops = (C ? C.ops : []).slice().sort((x, y) => aqui(y) - aqui(x));     // (W4) primero lo que llega a ESTA tienda (los gerentes reciben en cualquier sucursal)
   const items = ops.map(o => {
-    const ya = recYa(o.numero), quedan = o.lineas.filter(l => !ya[l.codigo]), piezas = quedan.reduce((s, l) => s + l.enviadas, 0);
+    const quedan = recQuedanAqui(o), piezas = quedan.reduce((s, l) => s + l.enviadas, 0);
     const b = el('button', { type: 'button', 'data-op': o.numero, onclick: () => recElegir(o, quedan) }, [
       el('div', { text: 'Traspaso ' + o.numero + ' · de ' + o.de + ' a ' + o.a }),      // (W4) el titulo, en su renglon; debajo, el detalle
       el('small', { text: (o.enviado ? 'salió el ' + recFecha(o.enviado) + ' · ' : '') + (quedan.length ? invPl(quedan.length, 'código', 'códigos') + ', ' + invPl(piezas, 'pieza', 'piezas') : 'ya registrado desde este aparato: en la cola') +
-        (quedan.length && quedan.length < o.lineas.length ? ' · lo demás ya está registrado desde este aparato' : '') })]);
+        (quedan.length && piezas < o.piezas ? ' · lo demás ya está registrado desde este aparato' : '') })]);
     b.disabled = !quedan.length;
     return el('li', {}, [b]);
   });
@@ -264,26 +262,34 @@ function recDejar() {
 function recRegistrar() {
   const I = invDatos(), rec = I.rec, nombres = N.recZonas(rec.op, invZonasAqui()).map(z => z.zona);
   let revisado = false;
-  const selZona = selector(nombres, 'Elige la zona', nombres.length === 1 ? nombres[0] : ''), nota = textoLibre('Algo que anotar (opcional)'); nota.maxLength = 120;
+  // (W4.1) el destino: una zona de la sucursal a la que llega, o 'Perdida' (lo que no llego, dicho a proposito)
+  const selZona = selector(nombres.concat([N.REC_PERDIDA]), 'Elige la zona, o Perdida', nombres.length === 1 ? nombres[0] : ''), nota = textoLibre('Algo que anotar (opcional)'); nota.maxLength = 120;
+  Array.from(selZona.options).forEach(o => { if (o.value === N.REC_PERDIDA) o.textContent = 'Perdida (no llegaron)'; });
   selZona.id = 'recZona'; nota.id = 'recNota';
   const conf = el('div', { id: 'recConfirma', style: 'margin-top:12px' });
-  // (W4) lo primero, las piezas que entran; los faltantes, en singular cuando es una
-  const frase = r => (r.piezas === 1 ? 'Entra 1 pieza' : 'Entran ' + r.piezas + ' piezas') + ': ' + invPl(r.completas, 'línea completa', 'líneas completas') +
-    (r.conFaltantes ? '; ' + invPl(r.conFaltantes, 'línea', 'líneas') + ' con faltantes (' + invPl(r.piezasFaltan, 'pieza se da por NO LLEGADA', 'piezas se dan por NO LLEGADAS') + ')' : '') +
+  // (W4.1) lo primero, las piezas y a donde van; despues, lo que sigue en camino (de lo tocado y lo no tocado)
+  const frase = (r, perdida) => (perdida ? (r.piezas === 1 ? 'Se da por PERDIDA 1 pieza' : 'Se dan por PERDIDAS ' + r.piezas + ' piezas') : (r.piezas === 1 ? 'Entra 1 pieza' : 'Entran ' + r.piezas + ' piezas')) +
+    ': ' + invPl(r.completas, 'línea completa', 'líneas completas') +
+    (r.parciales ? '; ' + invPl(r.parciales, 'línea', 'líneas') + ' a medias (' + invPl(r.piezasQuedan, 'pieza sigue', 'piezas siguen') + ' en camino)' : '') +
     (r.sinTocar ? '; ' + invPl(r.sinTocar, 'línea se queda', 'líneas se quedan') + ' en camino' : '');
-  selZona.addEventListener('change', () => { if (!revisado) enHoja(''); });      // (W4) el aviso de 'elige la zona' no se queda al elegirla
+  selZona.addEventListener('change', () => {      // (W4) el aviso de 'elige la zona' no se queda al elegirla; (W4.1) y el resumen dice lo que se eligio
+    if (revisado) return;
+    enHoja(''); const rr = $('recResumen'); if (rr) rr.textContent = frase(N.recResumen(I.rec.lista), N.recEsPerdida(selZona.value));
+  });
   hoja('Recibir el traspaso ' + rec.op.numero, [
     nombres.length ? null : el('div', { class: 'franja roja', id: 'recSinZonas' }, [el('span', { text: 'Este aparato no tiene las zonas de ' + rec.op.a + ': recíbelo desde un aparato de esa sucursal.' })]),
-    campo('Zona donde entra (de ' + rec.op.a + ')', selZona), campo('Nota', nota),
-    el('div', { class: 'invRes', id: 'recResumen', text: frase(N.recResumen(rec.lista)) }), conf,
+    campo('Zona donde entra (de ' + rec.op.a + '), o qué pasó', selZona), campo('Nota', nota),
+    el('div', { class: 'invRes', id: 'recResumen', text: frase(N.recResumen(rec.lista), false) }), conf,
     acciones('Revisar', async () => {
       const r = N.recResumen(I.rec.lista), d = { zona: selZona.value, nota: nota.value }, falta = N.recFaltas(rec.op, d, r, invZonasAqui());
       if (falta) { enHoja(falta); return; }
       if (!revisado) {                                  // RECIBIR, el primer toque: ensena lo que se va a recibir y lo congela
         revisado = true; enHoja(''); selZona.disabled = true; nota.disabled = true;
-        vaciar(conf); conf.appendChild(el('div', { class: 'franja ' + (r.piezasFaltan ? 'ambar' : 'azul') }, [el('span', { text: 'Se va a recibir en ' + d.zona + '. ' + frase(r) + '.' +
-          (r.piezasFaltan ? ' OJO: lo que se da por no llegado ya no se podrá recibir después.' : '') + ' Si está bien, toca «Sí, recibir»; si no, Cancelar.' })]));
-        $('hojaHacer').textContent = 'Sí, recibir';
+        const perd = N.recEsPerdida(d.zona), sigue = r.piezasQuedan || r.sinTocar ? ' Lo que no marcaste sigue en camino: se puede recibir después.' : '';
+        vaciar(conf); conf.appendChild(el('div', { class: 'franja ' + (perd ? 'roja' : 'azul') }, [el('span', { text: perd ?
+          'OJO: lo que se da por perdido NO ENTRA EN NINGUNA ZONA y ya no se podrá recibir. Traspaso ' + rec.op.numero + '. ' + frase(r, true) + '.' + sigue + ' Si de verdad no llegó, toca «Sí, dar por perdidas»; si no, Cancelar.' :
+          'Se va a recibir en ' + d.zona + '. ' + frase(r, false) + '.' + sigue + ' Si está bien, toca «Sí, recibir»; si no, Cancelar.' })]));
+        $('hojaHacer').textContent = perd ? 'Sí, dar por perdidas' : 'Sí, recibir';
         return;
       }
       const m = N.recMovimiento(rec.op, d, r, { tienda: S.cfg.tienda, dispositivo: S.cfg.dispositivo, marca: marca(), version: N.VERSION, ms: Date.now(), azar: N.azar4(Math.random), kg: invK() });
@@ -292,7 +298,8 @@ function recRegistrar() {
       try { await invGuardar(); }
       catch (e) { I.rec = antesR; I.movs = antesM; enHoja('No se guardó. Inténtalo otra vez.'); return; }
       S.invNuevo = '';
-      cerrarHoja(); pintarInv(); aviso('Registrado en este aparato: recibido el traspaso ' + m.operacion + ' en ' + d.zona + '. Se manda solo.', 3500);
+      cerrarHoja(); pintarInv(); aviso(m.perdida ? 'Registrado en este aparato: ' + invPl(m.piezas, 'pieza', 'piezas') + ' del traspaso ' + m.operacion + ' dadas por perdidas. Se manda solo.' :
+        'Registrado en este aparato: recibido el traspaso ' + m.operacion + ' en ' + d.zona + '. Se manda solo.', 3500);
       invMandar();
     })]);
 }
@@ -425,7 +432,7 @@ function invChip(m) {
   if (m.estado === 'enviada') return ['azul', 'En la cola'];
   return ['ambar', 'Por mandar'];
 }
-const invTitulo = m => (m.tipo === N.INV.CONTEO ? 'Conteo de ' + m.zona : m.tipo === N.INV.LLEGADA ? 'Llegada a ' + m.zona : m.tipo === N.INV.RECIBIR ? 'Recibido en ' + m.zona + ' · traspaso ' + m.operacion : 'Traspaso de ' + m.de + ' a ' + m.a);
+const invTitulo = m => (m.tipo === N.INV.CONTEO ? 'Conteo de ' + m.zona : m.tipo === N.INV.LLEGADA ? 'Llegada a ' + m.zona : m.tipo === N.INV.RECIBIR ? (N.recEsPerdida(m.zona) ? 'Dadas por perdidas' : 'Recibido en ' + m.zona) + ' · traspaso ' + m.operacion : 'Traspaso de ' + m.de + ' a ' + m.a);
 // (W4) un traspaso entre zonas de sucursales distintas no entra directo: sale a Transito y hay que recibirlo alla
 function invSaleA(m) {
   if (m.tipo !== N.INV.TRASPASO) return '';
@@ -439,7 +446,7 @@ function pintarInvMovs() {
     const c = invChip(m);
     ul.appendChild(el('li', { 'data-id': m.id, 'data-e': m.estado }, [el('button', { type: 'button', onclick: () => invVer(m.id) }, [
       el('span', { text: invTitulo(m) }), el('span', { class: 'chipE ' + c[0], text: c[1] }),
-      el('span', { class: 'abajo', text: fechaBonita(m.dia) + ' ' + String(m.hora).slice(0, 5) + ' · ' + invPl(m.codigos, 'código', 'códigos') + ', ' + invPl(m.piezas, 'pieza', 'piezas') + (m.faltan ? ' · ' + invPl(m.faltan, 'no llegada', 'no llegadas') : '') + (m.nota ? ' · ' + m.nota : '') })])]));
+      el('span', { class: 'abajo', text: fechaBonita(m.dia) + ' ' + String(m.hora).slice(0, 5) + ' · ' + invPl(m.codigos, 'código', 'códigos') + ', ' + invPl(m.piezas, 'pieza', 'piezas') + (m.quedan ? ' · ' + (m.quedan === 1 ? 'quedó 1' : 'quedaron ' + m.quedan) + ' en camino' : m.faltan ? ' · ' + m.faltan + ' sin recibir' : '') + (m.nota ? ' · ' + m.nota : '') })])]));
   });
   $('invPie').textContent = I.movs.length ? 'Toca un movimiento para ver sus líneas. «En la cola» pasa a «Aplicado» cuando el sistema lo mete al inventario (1 o 2 minutos).'
     : 'Aquí sale lo que registres desde este aparato y si ya quedó aplicado en el inventario.';

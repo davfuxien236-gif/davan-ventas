@@ -34,6 +34,8 @@
   function vacio(x) { return x === undefined || x === null || x === ''; }
   function txt(x) { return vacio(x) ? '' : String(x); }
   function limpio(s) { return txt(s).replace(/\s+/g, ' ').trim().slice(0, MAX_TEXTO); }
+  /* (W4.2) lo que un objeto que llega de fuera trae PROPIO en una clave (nunca lo heredado: 'constructor', '__proto__'...) */
+  function propio(o, k) { return (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined; }
   var SIN_PROVEEDOR = 'no se sabe';   /* lo que va tras 'proveedor: ' en las notas de una venta sin codigo cuando no se eligio ninguno */
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function num(x) {   /* lo tecleado -> numero, o NaN */
@@ -404,14 +406,14 @@
   /* filas: las que la tablet tiene guardadas (de todos los dias); devuelve lo del dia 'dia' */
   function delDia(filas, dia) { return filas.filter(function (f) { return f.dia === dia; }); }
   function anulados(filas) {
-    var a = {};
+    var a = Object.create(null);   /* sin herencia: un ticket que se llama 'constructor' es una clave como otra */
     filas.forEach(function (f) { if (f.clase === 'ANULA' && !vacio(f.ref)) a[f.ref] = f; });
     return a;
   }
   /* dispositivo (opcional): si la tablet guarda tambien filas de OTRO aparato de la tienda (las de 'dia': contrato v2, 3 f),
      el ticket y el apartado siguientes cuentan solo lo de este, y cada ticket dice si es de fuera */
   function resumen(filas, dia, marca, dispositivo) {
-    var fs = delDia(filas, dia), an = anulados(filas), por = {}, orden = [];
+    var fs = delDia(filas, dia), an = anulados(filas), por = Object.create(null), orden = [];   /* (W4.2) sin herencia: por ticket */
     var mio = function (f) { return !dispositivo || txt(f.dispositivo) === txt(dispositivo); };
     fs.forEach(function (f) {
       if (f.clase !== 'LINEA') return;
@@ -464,10 +466,10 @@
          y no lo publica (entregado o descartado): no se ensena, ni cuentan sus abonos. */
   function yaLoVio(al, f) { return !!(txt(al) && txt(f.recibida) && txt(f.recibida) <= txt(al)); }
   function apartados(publicados, al, filas) {
-    var por = {}, orden = [], an = anulados(filas);
+    var por = Object.create(null), orden = [], an = anulados(filas);   /* sin herencia (folios e ids) */
     (publicados || []).forEach(function (a) {
       var o = { folio: txt(a[0]), origen: txt(a[1]), prenda: txt(a[2]), codigo: txt(a[3]), precio: Number(a[4]) || 0, abonado: Number(a[5]) || 0,
-                saldo: Number(a[6]) || 0, local: false, entregado: false, conIds: a.length > 7, ids: {} };
+                saldo: Number(a[6]) || 0, local: false, entregado: false, conIds: a.length > 7, ids: Object.create(null) };
       if (!o.folio || por[o.folio]) return;
       (Array.isArray(a[7]) ? a[7] : txt(a[7]).split(/\s+/)).forEach(function (i) { if (txt(i).trim()) o.ids[txt(i).trim()] = true; });
       por[o.folio] = o; orden.push(o);
@@ -684,11 +686,11 @@
       out.parar = out.error === 'clave' || out.error === 'aparato' || out.error === 'cuerpo' || out.error === 'op' || out.error === 'forma';
       return out;
     }
-    var visto = {}, mias = {};
+    var visto = Object.create(null), mias = Object.create(null);   /* (W4.2) sin herencia: por id */
     ids.forEach(function (i) { mias[i] = true; });
     var rec = txt(r.recibida) || txt(r.hora), de = (r.recibidaDe && typeof r.recibidaDe === 'object') ? r.recibidaDe : {};
     (r.recibidas || []).forEach(function (i) { if (mias[i] && !visto[i]) { visto[i] = true; out.enviadas.push(i); out.recibidaDe[i] = rec; } });
-    (r.repetidas || []).forEach(function (i) { if (mias[i] && !visto[i]) { visto[i] = true; out.enviadas.push(i); out.recibidaDe[i] = txt(de[i]) || txt(r.hora); } });
+    (r.repetidas || []).forEach(function (i) { if (mias[i] && !visto[i]) { visto[i] = true; out.enviadas.push(i); out.recibidaDe[i] = txt(propio(de, i)) || txt(r.hora); } });
     (r.rechazadas || []).forEach(function (x) { if (x && mias[x.id] && !visto[x.id]) { visto[x.id] = true; out.rechazadas.push({ id: x.id, motivo: txt(x.motivo) }); } });
     ids.forEach(function (i) { if (!visto[i]) out.sinNoticia.push(i); });
     out.recibida = rec;
@@ -734,7 +736,7 @@
      otro aparato van marcadas deFuera (no se mandan, no cuentan para su numero de ticket) con la marca de su aparato; las
      suyas (perdio lo guardado) vuelven como propias. r = la respuesta de 'dia': { dia, filas: [[28 columnas]], marcas }. */
   function unirDia(locales, r, dispositivo) {
-    var tengo = {}, out = [];
+    var tengo = Object.create(null), out = [];   /* (W4.2) sin herencia: por id */
     (locales || []).forEach(function (f) { tengo[f.id] = true; });
     ((r && r.filas) || []).forEach(function (a) {
       if (!Array.isArray(a) || a.length < ENC.length) return;
@@ -745,7 +747,7 @@
       f.estado = 'enviada';
       var t = Date.parse(f.dia + 'T' + f.hora + '-06:00');
       f.creadoMs = isFinite(t) ? t : 0;
-      if (txt(f.dispositivo) !== txt(dispositivo)) { f.deFuera = true; f.marcaDeFuera = txt(((r && r.marcas) || {})[f.dispositivo]); }
+      if (txt(f.dispositivo) !== txt(dispositivo)) { f.deFuera = true; f.marcaDeFuera = txt(propio((r && r.marcas), f.dispositivo)); }   /* (W4.2) */
       else f.recuperada = true;
       out.push(f);
     });
@@ -804,7 +806,7 @@
   }
   /* los proveedores de las lineas de un ticket, sin repetir y en su orden */
   function proveedoresDe(lineas, cat) {
-    var out = [], vistos = {};
+    var out = [], vistos = Object.create(null);   /* (W4.2) sin herencia: por proveedor */
     (lineas || []).forEach(function (l) {
       var p = proveedorDe(l, cat), k = claveProveedor(p);
       if (!k || vistos[k]) return;
@@ -934,14 +936,19 @@
      dice lo que esta en camino para ese gerente ('enCamino': las lineas de EN CAMINO de su hoja de captura, por
      operacion). Se elige una operacion, se cuentan las piezas de cada linea y se dice en que zona entran. SOLO SE MANDAN
      LAS LINEAS TOCADAS (una fila de RECIBIR por linea, siempre con sus recibidas); las que no se tocan siguen en camino.
-     Recibir MENOS de las enviadas da las que faltan por NO LLEGADAS (el director las apunta como faltante, y no vuelven):
-     por eso 'recibidas' nace en null (sin tocar), el 0 solo vale tecleado a proposito y un - nunca deja un 0. */
+     (W4.1, 24/11; David 23/11 y el 1b-1 de la MATRIZ) LO QUE NO SE MARCA SIGUE EN CAMINO: de cada linea solo se reciben las
+     piezas dichas y el resto se puede recibir despues (o en otra zona). Lo que NO llego se dice a proposito: el destino
+     'Perdida' (REC_PERDIDA, el mismo texto que la lista de la MATRIZ) saca esas piezas de lo que esta en camino sin
+     meterlas en ninguna zona. 'recibidas' nace en null (sin tocar); el 0 ya no se manda (es sin tocar) y un - nunca deja
+     un 0. Lo ya registrado desde el aparato y aun sin aplicar se RESTA de lo que esta en camino (recRegistradas, recQuedan). */
+  var REC_PERDIDA = 'Perdida';
+  function recEsPerdida(z) { return txt(z).trim() === REC_PERDIDA; }
   /* lo que esta en camino, como lo trae 'enCamino', limpio: [{ numero, enviado, de, a, lineas: [{ codigo, enviadas }],
      codigos, piezas }] (de y a: SUCURSALES). Fuera las operaciones sin numero o sin lineas; las lineas del mismo codigo de
      una operacion se suman */
   function recOperaciones(ops) {
     return (Array.isArray(ops) ? ops : []).map(function (o) {
-      var ls = [], por = {};
+      var ls = [], por = Object.create(null);   /* (W4.2) sin herencia: por codigo */
       ((o && Array.isArray(o.lineas)) ? o.lineas : []).forEach(function (l) {
         var k = invClave(l && l.codigo), n = entero(l && l.enviadas);
         if (!k || !isFinite(n) || n < 1) return;
@@ -953,7 +960,8 @@
   }
   /* LA LISTA para recibir una operacion: sus lineas, con 'recibidas' en null (sin tocar). Cada funcion devuelve una NUEVA */
   function recLista(op) { return ((op && op.lineas) || []).map(function (l) { return { codigo: l.codigo, enviadas: l.enviadas, recibidas: null }; }); }
-  function recCopia(lista) { return (lista || []).map(function (l) { return { codigo: l.codigo, enviadas: l.enviadas, recibidas: l.recibidas === undefined ? null : l.recibidas }; }); }
+  /* (W4.1) al copiar, lo que no es una cantidad de 1 para arriba es sin tocar (un 0 guardado por la version anterior) */
+  function recCopia(lista) { return (lista || []).map(function (l) { return { codigo: l.codigo, enviadas: l.enviadas, recibidas: l.recibidas > 0 ? l.recibidas : null }; }); }
   /* un escaneo (+1) o un toque de + o de - (n = -1). que: '' (conto), 'no viene' (ese codigo no va en la operacion) o
      'de mas' (ya estan todas las enviadas: la pieza de mas no entra aqui). Un - que la dejaria en 0 la deja SIN TOCAR */
   function recSumar(lista, codigo, n) {
@@ -967,15 +975,15 @@
     });
     return { lista: out, que: que };
   }
-  /* la cantidad tecleada: un entero de 0 a las enviadas (0 = no llego ninguna, dicho a proposito); vacia = sin tocar. Si no
-     vale, la lista queda como estaba y ok = false */
+  /* la cantidad tecleada: un entero de 1 a las enviadas; vacia o 0 = sin tocar (W4.1: el 0 ya no dice 'no llego ninguna'). Si
+     no vale, la lista queda como estaba y ok = false */
   function recPoner(lista, codigo, cantidad) {
     var k = invClave(codigo), out = recCopia(lista), ok = false;
     var vacia = cantidad === null || cantidad === undefined || txt(cantidad).trim() === '', c = vacia ? null : entero(cantidad);
     out.forEach(function (l) {
       if (l.codigo !== k) return;
-      if (vacia) { l.recibidas = null; ok = true; return; }
-      if (isFinite(c) && c >= 0 && c <= l.enviadas) { l.recibidas = c; ok = true; }
+      if (vacia || c === 0) { l.recibidas = null; ok = true; return; }
+      if (isFinite(c) && c >= 1 && c <= l.enviadas) { l.recibidas = c; ok = true; }
     });
     return { lista: out, ok: ok };
   }
@@ -985,17 +993,36 @@
     out.forEach(function (l) { if (k === null ? l.recibidas === null : l.codigo === k) l.recibidas = l.enviadas; });
     return out;
   }
-  /* lo que se va a mandar: solo las lineas tocadas. { lineas: [{ codigo, cantidad }], completas, conFaltantes, piezasFaltan
-     (las que se dan por no llegadas), sinTocar (lineas que se quedan en camino), piezas } */
+  /* lo que se va a mandar: solo las lineas tocadas. { lineas: [{ codigo, cantidad }], completas, parciales (tocadas con menos
+     de las que hay en camino), piezasQuedan (las de esas lineas que SIGUEN en camino), sinTocar (lineas enteras que se
+     quedan en camino), piezas }. Una linea en 0 (de una lista guardada por la version anterior) es sin tocar */
   function recResumen(lista) {
-    var out = { lineas: [], completas: 0, conFaltantes: 0, piezasFaltan: 0, sinTocar: 0, piezas: 0 };
+    var out = { lineas: [], completas: 0, parciales: 0, piezasQuedan: 0, sinTocar: 0, piezas: 0 };
     (lista || []).forEach(function (l) {
-      if (l.recibidas === null || l.recibidas === undefined) { out.sinTocar++; return; }
+      if (l.recibidas === null || l.recibidas === undefined || !(l.recibidas > 0)) { out.sinTocar++; return; }
       out.lineas.push({ codigo: l.codigo, cantidad: l.recibidas });
       out.piezas += l.recibidas;
-      if (l.recibidas < l.enviadas) { out.conFaltantes++; out.piezasFaltan += l.enviadas - l.recibidas; } else out.completas++;
+      if (l.recibidas < l.enviadas) { out.parciales++; out.piezasQuedan += l.enviadas - l.recibidas; } else out.completas++;
     });
     return out;
+  }
+  /* (W4.1) LO YA REGISTRADO desde este aparato de una operacion: { CODIGO: piezas }. movs: los RECIBIR de esta clave que aun
+     no se aplican (el extremo los sigue contando en 'enCamino') */
+  function recRegistradas(movs, numero) {
+    var out = {}, num = txt(numero).trim();
+    (movs || []).forEach(function (m) {
+      if (!m || m.tipo !== INV.RECIBIR || txt(m.operacion).trim() !== num) return;
+      (m.lineas || []).forEach(function (l) {
+        var k = invClave(l && l.codigo), q = entero(l && l.cantidad);
+        if (k && isFinite(q) && q > 0) out[k] = (out[k] || 0) + q;
+      });
+    });
+    return out;
+  }
+  /* (W4.1) LO QUE QUEDA POR RECIBIR de una operacion: sus lineas en camino MENOS lo ya registrado; las que quedan en 0, fuera */
+  function recQuedan(op, registradas) {
+    return ((op && op.lineas) || []).map(function (l) { return { codigo: l.codigo, enviadas: l.enviadas - ((registradas && registradas[l.codigo]) || 0) }; })
+      .filter(function (l) { return l.enviadas > 0; });
   }
   /* las zonas donde puede entrar: las de la SUCURSAL a la que llega la operacion (el director no admite otra). zonas: las de invZonas */
   function recZonas(op, zonas) {
@@ -1008,15 +1035,17 @@
     if (!res || !res.lineas.length) return 'No hay nada que recibir: escanea lo que llegó o toca «Llegó completa».';
     if (res.lineas.length > INV_MAX_LINEAS) return 'Son más de ' + INV_MAX_LINEAS + ' códigos: recíbelo en dos partes.';
     var z = txt(d && d.zona);
-    if (!z || !recZonas(op, zonas).some(function (x) { return x.zona === z; })) return 'Elige la zona donde entra' + (txt(op.a) ? ' (de ' + txt(op.a) + ')' : '') + '.';
+    if (recEsPerdida(z)) return '';   /* (W4.1) lo que no llego no entra en ninguna zona */
+    if (!z || !recZonas(op, zonas).some(function (x) { return x.zona === z; })) return 'Elige la zona donde entra' + (txt(op.a) ? ' (de ' + txt(op.a) + ')' : '') + ', o Perdida.';
     return '';
   }
   /* EL MOVIMIENTO de recibir, como se guarda en el aparato (solo si recFaltas dijo ''). 'desde' y 'llega' son sucursales */
   function recMovimiento(op, d, res, ctx) {
     var f = fechaMx(ctx.ms);
     return { id: idOperacion(ctx), tipo: INV.RECIBIR, dia: f.dia, hora: f.hora, tienda: txt(ctx.tienda), dispositivo: txt(ctx.dispositivo), marca: txt(ctx.marca),
-             version: txt(ctx.version), nota: limpio(d && d.nota).slice(0, INV_MAX_NOTA), operacion: txt(op.numero), desde: txt(op.de), llega: txt(op.a), zona: txt(d.zona),
-             lineas: invCopia(res.lineas), codigos: res.lineas.length, piezas: res.piezas, faltan: res.piezasFaltan,
+             version: txt(ctx.version), nota: limpio(d && d.nota).slice(0, INV_MAX_NOTA), operacion: txt(op.numero), desde: txt(op.de), llega: txt(op.a),
+             zona: recEsPerdida(d.zona) ? REC_PERDIDA : txt(d.zona), perdida: recEsPerdida(d.zona),
+             lineas: invCopia(res.lineas), codigos: res.lineas.length, piezas: res.piezas, quedan: res.piezasQuedan,
              creadoMs: ctx.ms, estado: 'pendiente', error: '', detalle: '', revisar: [], kg: txt(ctx.kg), dudoso: false };
   }
   /* (22/11, W3.5) DE QUIEN ES CADA MOVIMIENTO. Cada gerente tiene SU clave y SU archivo de captura, y el servidor solo
@@ -1193,7 +1222,7 @@
      lineas y cuya anulacion el corte aun no ha leido: el corte desconto lo suyo y la tablet lo devuelve por su cuenta (el
      efecto contrario) hasta que el corte lea la anulacion y lo deshaga el. */
   function exisPendiente(filas, al, hoy) {
-    var fs = (filas || []).filter(Boolean), an = anulados(fs), out = {}, corte = txt(al).trim();
+    var fs = (filas || []).filter(Boolean), an = anulados(fs), out = {}, corte = txt(al).trim();   /* (W4.2) claves = invClave: en MAYUSCULAS, no chocan con nada heredado; se devuelve un objeto corriente */
     var pon = function (cod, v, b) { var k = invClave(cod); if (!k) return; var o = out[k] || (out[k] = { v: 0, b: 0 }); o.v += v; o.b += b; };
     var leida = function (f) { return corte !== '' && txt(f.recibida) !== '' && txt(f.recibida) <= corte; };   /* el corte ya la leyo */
     fs.forEach(function (f) {
@@ -1270,6 +1299,7 @@
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,
     recOperaciones: recOperaciones, recLista: recLista, recSumar: recSumar, recPoner: recPoner, recCompletar: recCompletar, recResumen: recResumen,
-    recZonas: recZonas, recFaltas: recFaltas, recMovimiento: recMovimiento
+    recZonas: recZonas, recFaltas: recFaltas, recMovimiento: recMovimiento,
+    REC_PERDIDA: REC_PERDIDA, recEsPerdida: recEsPerdida, recRegistradas: recRegistradas, recQuedan: recQuedan
   };
 });

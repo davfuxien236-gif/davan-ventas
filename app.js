@@ -133,7 +133,7 @@ async function mandar(aMano) {
         .concat(s.rechazadas.map(x => ({ id: x.id, estado: 'rechazada', motivo: x.motivo })));
       if (cambios.length) {
         await DB.filasMarcar(cambios);
-        const por = {}; cambios.forEach(c => { por[c.id] = c; });
+        const por = Object.create(null); cambios.forEach(c => { por[c.id] = c; });   /* (W4.2) sin herencia: por id */
         S.filas.forEach(f => { const c = por[f.id]; if (c) { f.estado = c.estado; if (c.recibida) f.recibida = c.recibida; if (c.motivo) f.motivo = c.motivo; } });
       }
       if (s.error) {
@@ -236,7 +236,7 @@ async function trasBajar(r, aMano) {
   if (c.que === 'reenviar' && !S.enviando && Date.now() - S.reenvioMs > (window.__reenvioCadaMs || 3600000)) {
     S.reenvioMs = Date.now();
     await DB.filasMarcar(c.ids.map(id => ({ id, estado: 'pendiente' })));
-    const por = {}; c.ids.forEach(id => { por[id] = true; });
+    const por = Object.create(null); c.ids.forEach(id => { por[id] = true; });   /* (W4.2) sin herencia: por id */
     S.filas.forEach(f => { if (por[f.id]) f.estado = 'pendiente'; });
     S.reenviadas += c.ids.length;
     aviso('Al servidor le faltaban filas de hoy de esta tablet: se mandan otra vez (' + c.ids.length + ')', 6000);
@@ -510,7 +510,7 @@ function pintarTodo() { S.diaPintado = hoy(); pintarCabecera(); pintarFranjas();
 
 // ------------------------------------------------------------------------------------------------- la vista Buscar
 function llenarFiltros() {
-  const cats = {}, provs = {};
+  const cats = Object.create(null), provs = Object.create(null);   /* (W4.2) sin herencia */
   S.arts.forEach(a => { if (a.categoria) cats[a.categoria] = true; if (a.proveedor) provs[a.proveedor] = true; });
   const poner = (sel, vacio, xs) => { vaciar(sel); sel.appendChild(el('option', { value: '', text: vacio })); Object.keys(xs).sort().forEach(x => sel.appendChild(el('option', { value: x, text: x }))); };
   poner($('bCat'), 'Todas las categorías', cats); poner($('bProv'), 'Todos los proveedores', provs);
@@ -583,7 +583,7 @@ async function cargar() {
   if (!S.cfg) return;
   ponerCatalogo(await DB.catalogoTodo());
   // en memoria: lo de los ultimos 45 dias, lo que este por mandar y, sean de cuando sean, las filas de apartados
-  const rec = await DB.filasDesde(diaMenos(hoy(), DIAS_EN_MEMORIA)), pend = await DB.filasPorEstado('pendiente'), aps = await DB.filasConFolio(), por = {};
+  const rec = await DB.filasDesde(diaMenos(hoy(), DIAS_EN_MEMORIA)), pend = await DB.filasPorEstado('pendiente'), aps = await DB.filasConFolio(), por = Object.create(null);   /* (W4.2) sin herencia: por id */
   rec.concat(pend, aps).forEach(f => { por[f.id] = f; });
   S.filas = Object.keys(por).map(k => por[k]);
   const v = S.meta.vendedora;

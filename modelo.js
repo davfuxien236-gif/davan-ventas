@@ -324,7 +324,7 @@
   }
   /* Los tickets de un dia: [{ ticket, hora (la de su primera linea), lineas (por 'linea') }], sin los anulados. */
   function tickets(filas) {
-    var anulados = {}, por = {}, orden = [];
+    var anulados = Object.create(null), por = Object.create(null), orden = [];   /* sin herencia: un ticket que se llama 'constructor' es una clave como otra */
     filas.forEach(function (f) { if (f.clase === 'ANULA' && !vacio(f.ref)) anulados[f.ref] = true; });
     filas.forEach(function (f) {
       if (f.clase !== 'LINEA' || anulados[f.ticket]) return;
