@@ -110,7 +110,17 @@ async function alResponder(r) {
   const d = N.desfaseMin(r.hora, Date.now());
   if (d !== null) S.desfase = d;
   if (r.marca && r.marca !== S.meta.marca) { S.meta.marca = r.marca; try { await DB.metaSet({ marca: r.marca }); } catch (e) {} }
+  // (W3.2) el MODO PRUEBA: un servidor de pruebas que no pide claves lo dice en cada respuesta. Se guarda (para saberlo al abrir sin red)
+  // y se ensena en una franja; con el, Inventario entra sin pedir la clave de gerencia. Un servidor con claves lo apaga solo.
+  const sc = N.sinClavesDe(r);
+  if (sc !== null && sc !== !!S.meta.sinClaves) {
+    S.meta.sinClaves = sc;
+    try { await DB.metaSet({ sinClaves: sc }); } catch (e) {}
+    pintarFranjas(); ver($('pesInv'), invSePuede());
+  }
 }
+// Inventario se ofrece en un aparato con la clave de gerencia o, en modo prueba, en cualquiera
+function invSePuede() { return !!(S.cfg && (S.cfg.claveG || S.meta.sinClaves)); }
 
 // ------------------------------------------------------------------------------------------------------ mandar
 // 'subir' solo cuando hay filas por mandar; la tanda, de 50; lo repetido cuenta como mandado; con 'clave' o 'aparato'
@@ -313,6 +323,7 @@ function pintarFranjas() {
   const franja = (color, t, boton) => caja.appendChild(el('div', { class: 'franja ' + color, role: color === 'roja' ? 'alert' : null }, [el('span', { text: t }), boton || null]));
   if (S.grave) franja('roja', S.grave);
   if (!S.cfg) return;
+  if (S.meta.sinClaves) franja('ambar', 'MODO PRUEBA: este servidor no pide claves. Es solo para probar.');      // (W3.2)
   const pend = S.filas.filter(f => f.estado === 'pendiente').length, mal = S.filas.filter(f => f.estado === 'rechazada');
   if (S.error === 'clave') franja('roja', 'La clave de la tienda no vale. Lo que se vende se queda guardado en esta tablet (' + pend + ' por mandar). Avisa a gerencia.',
     el('button', { type: 'button', text: 'Escribir la clave', onclick: escribirClave }));
@@ -531,7 +542,7 @@ function verVista(id) {
   ['vConfig', 'vQuien', 'vHoy', 'vBuscar', 'vInv'].forEach(v => ver($(v), v === id));
   const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vInv';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
-  ver($('pesInv'), !!(S.cfg && S.cfg.claveG));                 // Inventario, solo en un aparato con la clave de gerencia
+  ver($('pesInv'), invSePuede());                              // Inventario, solo en un aparato con la clave de gerencia (o en modo prueba)
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
   if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
@@ -594,11 +605,12 @@ async function guardarConfig() {
   const decir = t => av.appendChild(el('div', { class: 'franja roja' }, [el('span', { text: t })]));
   try {
     const disp = (await DB.metaGet('dispositivo')) || N.nuevoDispositivo(Math.random);
-    const cfg = { url: direccionLimpia($('cfgUrl').value), tienda: $('cfgTienda').value, clave: $('cfgClave').value.trim(), dispositivo: disp };
+    const escrita = $('cfgClave').value.trim();      // (W3.2) vacia: se prueba sin clave; solo entra si el servidor esta en modo prueba
+    const cfg = { url: direccionLimpia($('cfgUrl').value), tienda: $('cfgTienda').value, clave: N.claveOSin(escrita), dispositivo: disp };
     if (cfg.url !== $('cfgUrl').value) $('cfgUrl').value = cfg.url;          // lo que se usa es lo que se ve
     if (!window.__extremoLocal && !/^https?:\/\//.test(cfg.url)) { decir('Falta la dirección del servidor.'); return; }
     if (/^https?:\/\/script\.google\.com\//.test(cfg.url) && !/\/exec$/.test(cfg.url)) { decir('La dirección del servidor tiene que acabar en /exec: cópiala entera, sin nada detrás.'); return; }
-    if (cfg.clave.length < 24) { decir('La clave de la tienda tiene 24 letras o más: mírala bien.'); return; }
+    if (escrita && escrita.length < 24) { decir('La clave de la tienda tiene 24 letras o más: mírala bien.'); return; }
     await DB.metaSet({ dispositivo: disp });
     // 22/11: hasta 3 intentos. En el iPad de verdad la primera llamada no llego y, recargando, si: una llamada que falla al
     // momento (la pestana recien vuelta de otra app, la red que despierta) suele pasar a la segunda. 'bajar' solo lee.
@@ -616,7 +628,7 @@ async function guardarConfig() {
       if (fallo) av.appendChild(el('div', { class: 'franja ambar', id: 'cfgDetalle' }, [el('span', { text: 'Para gerencia: ' + fallo + ' · a ' + sitioDe(cfg.url) })]));
       return;
     }
-    if (!r.ok) { decir(r.error === 'clave' ? 'La clave o la tienda no valen.' : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' : 'El servidor contestó: ' + r.error + '.'); return; }
+    if (!r.ok) { decir(r.error === 'clave' ? (escrita ? 'La clave o la tienda no valen.' : 'Este servidor pide la clave de la tienda: escríbela.') : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' : 'El servidor contestó: ' + r.error + '.'); return; }
     S.cfg = cfg; S.meta.cfg = cfg;
     await DB.metaSet({ cfg, marca: r.marca || '', vivo: r.vivo || null, bajadoMs: Date.now() });
     S.meta.marca = r.marca || ''; S.meta.vivo = r.vivo || null;
@@ -662,7 +674,7 @@ async function iniciar() {
   $('cabVend').addEventListener('click', () => { if (S.vendedora) fTurno(); else elegirVendedora(); });
   $('cabMandar').addEventListener('click', () => { mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (v === 'vHoy' && !S.vendedora) elegirVendedora(); else { verVista(v); if (v === 'vHoy') pintarTodo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (v === 'vHoy' && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !S.cfg.claveG) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy') pintarTodo(); } }));
   $('quienGerencia').addEventListener('click', invEntrar);
   invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
@@ -695,7 +707,8 @@ window.__estado = () => ({
   ticket: S.ticket.length, error: S.error, fallo: S.fallo || '', parado: S.parado, intentos: S.intentos, enviando: S.enviando, desfase: S.desfase, reloj: S.relojFila,
   grave: S.grave || '', versionVieja: S.versionVieja, sw: S.sw, persistente: S.persistente, enLinea: navigator.onLine, vivo: S.meta.vivo || null,
   turno: S.vendedora ? turnoDe(S.vendedora.nombre).estado : '', caja: S.cfg ? cajaHoy() : null, deFuera: S.filas.filter(f => f.deFuera).length,
-  reenviadas: S.reenviadas, diaTraido: S.meta.diaTraido || null, todas: S.filas.length
+  reenviadas: S.reenviadas, diaTraido: S.meta.diaTraido || null, todas: S.filas.length,
+  sinClaves: !!S.meta.sinClaves, claveFija: !!(S.cfg && S.cfg.clave === N.SIN_CLAVE)      // (W3.2) el modo prueba
 });
 window.__filas = () => S.filas.filter(f => !f.deFuera).map(f => Object.assign({}, f));       // las de esta tablet
 window.__filasTodas = () => S.filas.map(f => Object.assign({}, f));                          // y con las traidas de la otra

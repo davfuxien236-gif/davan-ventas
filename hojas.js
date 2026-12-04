@@ -255,7 +255,7 @@ function abrirMas() {
   items.push(['Mi turno', 'entrada, pausa, regreso y salida', fTurno]);
   items.push(['La caja', 'abrirla al empezar y cerrarla con su arqueo', () => { cerrarHoja(); if (cajaHoy().abierta) cerrarCaja(); else abrirCaja(); }]);
   items.push(['Renovar el catálogo', 'baja lo último publicado (con red)', () => { cerrarHoja(); bajar(true); }]);
-  items.push(['Inventario (gerencia)', 'llegadas y traspasos escaneando; pide la clave de gerencia', () => { cerrarHoja(); invEntrar(); }]);
+  items.push(['Inventario (gerencia)', 'llegadas y traspasos escaneando' + (S.meta.sinClaves ? '' : '; pide la clave de gerencia'), () => { cerrarHoja(); invEntrar(); }]);
   items.push(['Copia de lo guardado', 'para sacar de la tablet lo que tiene, si un día no se puede mandar', fCopia]);
   hoja('Más', [el('div', { class: 'menu' }, items.map(x => el('button', { type: 'button', 'data-m': x[0], onclick: x[2] }, [x[0], el('small', { text: x[1] })]))),
     el('div', { class: 'acciones' }, [el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja })])]);

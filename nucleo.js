@@ -36,6 +36,20 @@
   function limpio(s) { return txt(s).replace(/\s+/g, ' ').trim().slice(0, MAX_TEXTO); }
   /* (W4.2) lo que un objeto que llega de fuera trae PROPIO en una clave (nunca lo heredado: 'constructor', '__proto__'...) */
   function propio(o, k) { return (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined; }
+  /* (W3.2, 03/12; David: 'avanzar sin claves y, terminadas las pruebas, establecer la seguridad') EL MODO PRUEBA. Un servidor
+     de PRUEBAS puede no pedir claves: lo dice en sus respuestas (sinClaves: true). El aparato manda entonces este texto fijo
+     donde iria la clave (la de la tienda o la de gerencia). No es un secreto: un servidor con claves lo rechaza como a
+     cualquier clave mala. */
+  var SIN_CLAVE = 'sin-clave-modo-de-prueba-0000';
+  function claveOSin(k) { var s = txt(k).trim(); return s === '' ? SIN_CLAVE : s; }
+  /* lo que una respuesta dice del modo prueba: true (lo trae); false (una respuesta buena que no lo trae, o un rechazo por
+     la clave: ese servidor SI pide claves); null (no dice nada: un fallo cualquiera, se queda como estaba) */
+  function sinClavesDe(r) {
+    if (!r || typeof r !== 'object') return null;
+    if (r.sinClaves === true) return true;
+    if (r.ok === true || r.error === 'clave' || r.error === 'claveG') return false;
+    return null;
+  }
   var SIN_PROVEEDOR = 'no se sabe';   /* lo que va tras 'proveedor: ' en las notas de una venta sin codigo cuando no se eligio ninguno */
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function num(x) {   /* lo tecleado -> numero, o NaN */
@@ -1283,7 +1297,7 @@
   var EXIS_VIEJO_MS = 30 * 60000;
 
   return {
-    VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA,
+    VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA, SIN_CLAVE: SIN_CLAVE, claveOSin: claveOSin, sinClavesDe: sinClavesDe,
     fechaMx: fechaMx, reloj: reloj, desfaseMin: desfaseMin, nuevoDispositivo: nuevoDispositivo, azar4: azar4, idOperacion: idOperacion,
     venta: venta, apartado: apartado, abono: abono, entrega: entrega, cambio: cambio, devolucion: devolucion, mover: mover,
     efectivo: efectivo, turno: turno, pasosDeTurno: pasosDeTurno, estadoTurno: estadoTurno, caja: caja, anula: anula,

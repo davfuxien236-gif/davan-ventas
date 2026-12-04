@@ -51,8 +51,13 @@ async function invAtarViejos() {
 }
 
 // ------------------------------------------------------------------------------------------------------- entrar
-function invEntrar() {
+async function invEntrar() {
   if (!S.cfg) return;
+  if (!S.cfg.claveG && S.meta.sinClaves) {      // (W3.2) modo prueba: el servidor no pide la clave de gerencia; va el texto fijo y el servidor dice quien es
+    S.cfg.claveG = N.SIN_CLAVE; delete S.cfg.gerente; S.meta.cfg = S.cfg;
+    try { await DB.metaSet({ cfg: S.cfg }); } catch (e) { delete S.cfg.claveG; }
+    if (S.cfg.claveG) { S.invParado = false; S.invError = ''; }
+  }
   if (S.cfg.claveG) { verVista('vInv'); invAlVolver(); return; }
   invPedirClave();
 }
