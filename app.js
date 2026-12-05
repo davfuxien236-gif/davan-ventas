@@ -212,7 +212,7 @@ async function pedirPermiso(aMano) {
       if (a.estado === 'ACTIVO' && (a.venta || a.gerente)) { otra = false; await pasarALista(a); }
       else if (a.estado === 'ACTIVO') S.permiso = { estado: 'FALTA' };
       else if (a.estado === 'PENDIENTE' || a.estado === 'CADUCADO') S.permiso = { estado: 'PENDIENTE' };
-      else if (a.estado === 'LLENO') S.permiso = { estado: 'LLENO', detalle: a.detalle };
+      else if (a.estado === 'LLENO' || a.estado === 'CERRADAS') S.permiso = { estado: a.estado, detalle: a.detalle };   // (W4.1) CERRADAS: David no ha abierto las altas de esta tienda; se sigue preguntando
       else if (a.estado === 'BLOQUEADO') { otra = false; S.permiso = null; S.error = 'aparato'; S.aparatoDetalle = 'bloqueado'; S.parado = true; }   // la franja de siempre: gerencia lo bloqueo
       else { otra = false; S.permiso = { estado: a.estado, detalle: a.detalle }; }   // OTRA, RARO: no se arregla preguntando
     } else if (a.error === 'version') { otra = false; S.versionVieja = true; renovarPantalla(); }
@@ -243,6 +243,7 @@ function textoPermiso(pm, pend) {
   const guardado = pend ? ' Lo vendido se queda guardado aquí (' + pend + ' por mandar) y sale solo cuando lo apruebe.' : ' Lo que se venda se queda guardado aquí y sale solo cuando lo apruebe.';
   if (pm.estado === 'PENDIENTE') return ['ambar', 'Este aparato espera el permiso de David. Dile este código: ' + cod + '.' + guardado];
   if (pm.estado === 'FALTA') return ['ambar', 'David ya aprobó este aparato (' + cod + '), pero falta que le marque Venta o le ponga un Gerente en su lista.' + guardado];
+  if (pm.estado === 'CERRADAS') return ['ambar', 'Las altas de ' + S.cfg.tienda + ' están cerradas. Pide a David que las abra en su lista: este aparato (' + cod + ') pide su permiso solo en cuanto las abra.' + guardado];   // (W4.1)
   if (pm.estado === 'LLENO') return ['ambar', 'Hay demasiados aparatos esperando permiso' + (pm.detalle ? ' (' + pm.detalle + ')' : '') + '. Avisa a David: este aparato (' + cod + ') lo pide otra vez solo.' + guardado];
   if (pm.estado === 'OTRA') return ['roja', 'El código de este aparato (' + cod + ') ya está en la lista de David con otro permiso. Avisa a David: si borra esa fila, este aparato pide el suyo.' + (pend ? ' Lo vendido sigue guardado aquí (' + pend + ' por mandar).' : '')];
   if (pm.estado === 'PIDE') return ['ambar', 'Este servidor pide permiso por aparato: pidiéndolo… (código ' + cod + ').' + guardado];
@@ -835,6 +836,7 @@ async function trasAlta(a, cfg, decir) {
   if (a.estado === 'ACTIVO') { await ponerEspera(cfg, 'FALTA', '', a.tienda); return 'espera'; }
   if (a.estado === 'PENDIENTE' || a.estado === 'CADUCADO') { await ponerEspera(cfg, 'PENDIENTE', '', a.tienda); return 'espera'; }
   if (a.estado === 'LLENO') { await ponerEspera(cfg, 'LLENO', a.detalle, ''); return 'espera'; }
+  if (a.estado === 'CERRADAS') { await ponerEspera(cfg, 'CERRADAS', '', ''); return 'espera'; }      // (W4.1) David no ha abierto las altas de esa tienda: se espera preguntando
   if (a.estado === 'BLOQUEADO') { decir('Este aparato (' + cod + ') está bloqueado en la lista de David. Avisa a David.'); return 'para'; }
   if (a.estado === 'OTRA') { decir('El código de este aparato (' + cod + ') ya está en la lista de David con otro permiso. Avisa a David: si borra esa fila, este aparato puede pedir el suyo.'); return 'para'; }
   decir('El servidor no acepta este aparato' + (a.detalle ? ' (' + a.detalle + ')' : '') + '. Avisa a David.');
@@ -876,8 +878,10 @@ function pintarEspera(nota) {
   $('espCodigo').textContent = e.dispositivo;
   $('espTexto').textContent = e.que === 'FALTA' ? 'David ya aprobó este aparato, pero falta que le marque Venta o le ponga un Gerente en su lista. Dile este código:' :
     e.que === 'LLENO' ? 'Hay demasiados aparatos esperando permiso' + (e.detalle ? ' (' + e.detalle + ')' : '') + '. Avisa a David: en cuanto haga sitio, este aparato lo pide solo. Su código:' :
+    e.que === 'CERRADAS' ? 'Las altas de ' + e.tienda + ' están cerradas. Pide a David que las abra en su lista: en cuanto las abra, este aparato pide su permiso solo. Su código:' :      // (W4.1)
     'Dile este código a David. Cuando lo apruebe en su lista, esta pantalla entra sola.';
-  $('espDatos').textContent = 'Tienda: ' + (e.tiendaLista || e.tienda) + '. Si no es esa, David la cambia en su lista.' + (nota ? ' ' + nota : '');
+  $('espDatos').textContent = (e.que === 'CERRADAS' ? 'Tienda: ' + e.tienda + '. Si no es esa, toca Volver y elige la tuya.'      // (W4.1) las altas se abren por tienda: aun no hay fila que David pueda cambiar
+    : 'Tienda: ' + (e.tiendaLista || e.tienda) + '. Si no es esa, David la cambia en su lista.') + (nota ? ' ' + nota : '');
 }
 function programarEspera() { clearTimeout(S.esperaT); if (S.espera) S.esperaT = setTimeout(() => preguntarEspera(false), altaCadaMs(S.espera.n)); }
 async function preguntarEspera(aMano) {

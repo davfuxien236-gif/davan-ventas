@@ -21,7 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function (M) {
   'use strict';
 
-  var VERSION = 'w4.0';
+  var VERSION = 'w4.1';
   var T = M.TIPO;
   var ENC = ['id', 'recibida', 'tienda', 'dispositivo', 'version', 'vendedora', 'dia', 'hora', 'reloj', 'clase', 'tipo',
              'ticket', 'nticket', 'linea', 'codigo', 'prenda', 'cantidad', 'precio', 'descuento', 'monto', 'pago', 'folio',
@@ -74,7 +74,8 @@
   /* LO QUE DICE LA RESPUESTA DE 'alta': { modo, estado, tienda, venta, gerente, detalle, error }
      modo 'prueba': un servidor de pruebas sin claves (ok y sinClaves): se entra como en la W3.2.
      modo 'lista': el alta por aprobacion. estado: 'ACTIVO' (entra), 'PENDIENTE' (espera a que David lo apruebe), 'BLOQUEADO',
-       'CADUCADO', 'OTRA' (ese codigo ya tiene otra alta: otro secreto), 'LLENO' (demasiadas solicitudes: 'altas') y 'RARO' (otro
+       'CADUCADO', 'OTRA' (ese codigo ya tiene otra alta: otro secreto), 'LLENO' (demasiadas solicitudes: 'altas'), 'CERRADAS' ((W4.1; contrato v1.2) 'altas' con el detalle
+       'altas cerradas': David no ha abierto las altas de esa tienda; nada escrito, y se sigue preguntando) y 'RARO' (otro
        rechazo por el aparato, con su detalle). tienda, venta y gerente: los de su fila (solo con su secreto).
      modo 'claves': este servidor pide las claves de antes ('modo') o todavia no conoce el alta ('op').
      modo 'fallo': no contesto o no se entiende (error: lo que dijo). */
@@ -92,7 +93,7 @@
     }
     var err = txt(r.error) || 'rechazo';
     if (err === 'modo' || err === 'op') { out.modo = 'claves'; return out; }
-    if (err === 'altas') { out.modo = 'lista'; out.estado = 'LLENO'; return out; }
+    if (err === 'altas') { out.modo = 'lista'; out.estado = out.detalle === 'altas cerradas' ? 'CERRADAS' : 'LLENO'; return out; }
     if (err === 'aparato') {
       out.modo = 'lista';
       out.estado = out.detalle.indexOf('otra alta') >= 0 ? 'OTRA' : out.detalle === 'bloqueado' ? 'BLOQUEADO' : out.detalle === 'caducado' ? 'CADUCADO' : 'RARO';
