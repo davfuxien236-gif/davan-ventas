@@ -161,6 +161,9 @@
   .chipE.roja { background:var(--rojo2); color:var(--rojo); border-color:var(--rojo-b); }
   .chipE.gris { background:var(--fondo); color:var(--suave); border-color:var(--linea); }
   .invRes { font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; }
+  /* (W4.0) el codigo del aparato, en grande, mientras espera su permiso */
+  .codigoGrande { font-size:clamp(40px, 12vw, 76px); font-weight:800; letter-spacing:.14em; text-align:center; padding:18px 8px; margin:10px 0;
+                  border:2px dashed var(--linea); border-radius:12px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; user-select:all; -webkit-user-select:all; }
 </style>
 </head>
 <body>
@@ -176,16 +179,27 @@
   <div id="franjas"></div>
 
   <section id="vConfig" class="tarjeta oculto">
-    <h1>Preparar esta tablet</h1>
-    <p class="pie">Se hace una sola vez y con red. La clave la da gerencia; se queda guardada en esta tablet.</p>
+    <h1>Preparar este aparato</h1>
+    <p class="pie">Se hace una sola vez y con red. El aparato pide permiso y David lo aprueba en su lista: no hay claves que escribir.</p>
     <label for="cfgUrl">Dirección del servidor</label>
     <input id="cfgUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label for="cfgTienda">Tienda</label>
     <select id="cfgTienda"><option>Rinconcito</option><option>Zipolite</option><option>Boutique</option><option>Roma Norte</option></select>
-    <label for="cfgClave">Clave de la tienda</label>
-    <input id="cfgClave" type="password" autocomplete="off" placeholder="En modo prueba, déjala vacía">
+    <div id="cfgClaveCaja" class="oculto">
+      <label for="cfgClave">Clave de la tienda</label>
+      <input id="cfgClave" type="password" autocomplete="off">
+    </div>
     <div id="cfgAviso" style="margin-top:12px"></div>
-    <div class="acciones"><button id="cfgGuardar" class="primario" type="button">Bajar el catálogo y empezar</button></div>
+    <div class="acciones"><button id="cfgGuardar" class="primario" type="button">Pedir permiso y empezar</button></div>
+  </section>
+
+  <section id="vEspera" class="tarjeta oculto">
+    <h1>Esperando el permiso</h1>
+    <p id="espTexto">Dile este código a David. Cuando lo apruebe en su lista, esta pantalla entra sola.</p>
+    <div id="espCodigo" class="codigoGrande" aria-label="Código de este aparato"></div>
+    <p class="pie" id="espDatos"></p>
+    <div id="espAviso" style="margin-top:12px"></div>
+    <div class="acciones"><button id="espVolver" type="button">Volver</button><button id="espProbar" class="primario" type="button">Preguntar ahora</button></div>
   </section>
 
   <section id="vQuien" class="tarjeta oculto">

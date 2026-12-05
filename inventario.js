@@ -31,12 +31,30 @@ function invZonasAqui() { return N.invZonas(S.meta.zonas, tiendaInfo().region); 
 const invSabeConteo = () => N.invSabe(S.meta.tipos, N.INV.CONTEO);
 // de quien es la clave de gerencia de este aparato: lo dice el servidor en cada respuesta (una clave por gerente)
 async function invDeQuien(r) {
-  if (!r || !r.ok || !r.gerente || !S.cfg || r.gerente === S.cfg.gerente) return;
+  if (!r || !S.cfg) return;
+  // (W4.0) en modo lista el gerente es el de la fila del aparato: si el servidor dice otro (David lo cambio), el aparato se entera aqui, y lo
+  // que tenia registrado con el de antes deja de ser suyo (ni se manda ni se pregunta, como con otra clave)
+  const l = listaAqui(), g = r.gerente ? String(r.gerente) : '';
+  if (l && g && g !== l.gerente && (r.ok || r.error === 'sinGerente')) {
+    S.meta.lista = { venta: l.venta, gerente: g };
+    try { await DB.metaSet({ lista: S.meta.lista }); } catch (e) {}
+    alCambiarPermisos();
+  }
+  if (!r.ok || !r.gerente || r.gerente === S.cfg.gerente) return;
   S.cfg.gerente = String(r.gerente); S.meta.cfg = S.cfg;
   try { await DB.metaSet({ cfg: S.cfg }); } catch (e) {}
+  if (!$('vInv').classList.contains('oculto')) $('invQuien').textContent = invGerente() ? 'Gerente: ' + invGerente() : '';      // (W4.0) el letrero, al momento
 }
+// (W4.0) CON QUE ENTRA ESTE APARATO A INVENTARIO: en modo lista, con el gerente que David le puso en su lista (no hay clave); si no,
+// con la clave de gerencia guardada (o el texto fijo del modo prueba). '' = no entra.
+const invCred = () => { if (!S.cfg) return ''; const l = listaAqui(); return l ? N.claveDeLista(l.gerente) : (S.cfg.claveG || ''); };
+// lo que va en el cuerpo de las llamadas de inventario: fuera del modo lista, la clave de gerencia; en modo lista, de que gerente cree ser
+// el aparato (asi, si David se lo cambio y el aparato aun no lo sabe, un servidor que lo mire no escribe nada en el archivo del otro)
+const invCuerpoG = () => { const l = listaAqui(); return l ? { gerente: l.gerente } : (S.cfg.claveG ? { claveG: S.cfg.claveG } : {}); };
 // (W3.5) cada movimiento es de la clave con la que se registro: con otra clave ni se manda ni se pregunta por el
-const invK = () => (S.cfg && S.cfg.claveG ? N.invHuella(S.cfg.claveG) : '');
+// (W4.0) en modo lista, del gerente del aparato: con otro gerente, igual que con otra clave
+const invK = () => { const c = invCred(); return c ? N.invHuella(c) : ''; };
+const invGerente = () => { const l = listaAqui(); return (l && l.gerente) || (S.cfg && S.cfg.gerente) || ''; };
 const invMio = m => N.invEsDe(m, invK());
 const invAjenos = () => invDatos().movs.filter(m => invVivo(m) && !invMio(m));
 // de los de otra clave, los que quien esta delante puede hacer suyos: solo lo que seguro no llego al servidor
@@ -53,6 +71,10 @@ async function invAtarViejos() {
 // ------------------------------------------------------------------------------------------------------- entrar
 async function invEntrar() {
   if (!S.cfg) return;
+  if (listaAqui()) {      // (W4.0) modo lista: sin clave; entra el aparato al que David le puso gerente
+    if (!invCred()) { aviso('Este aparato no tiene gerente en la lista de David: pídeselo a él.', 6000); return; }
+    verVista('vInv'); invAlVolver(); return;
+  }
   if (!S.cfg.claveG && S.meta.sinClaves) {      // (W3.2) modo prueba: el servidor no pide la clave de gerencia; va el texto fijo y el servidor dice quien es
     S.cfg.claveG = N.SIN_CLAVE; delete S.cfg.gerente; S.meta.cfg = S.cfg;
     try { await DB.metaSet({ cfg: S.cfg }); } catch (e) { delete S.cfg.claveG; }
@@ -134,7 +156,8 @@ function invLinea(l) {
 const invPl = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
 function pintarInv() {
   const I = invDatos(), R = N.invResumen(I.borrador, S.cat), ul = $('invLista');
-  $('invQuien').textContent = S.cfg && S.cfg.gerente ? 'Gerente: ' + S.cfg.gerente : '';
+  $('invQuien').textContent = invGerente() ? 'Gerente: ' + invGerente() : '';
+  ver($('invSalir'), !listaAqui());      // (W4.0) en modo lista no hay clave que quitar
   if (I.rec) { pintarRec(); pintarInvMovs(); pintarInvFranjas(); return; }      // (W4)
   ver($('recCab'), false); ver($('recTodo'), false); ver($('recEmpezar'), true); ver($('invVaciar'), true);
   $('invRegistrar').textContent = 'Registrar…'; $('invTituloLista').textContent = 'La lista';
@@ -215,13 +238,13 @@ function recQuedanAqui(o) {
 }
 async function recEmpezar() {
   const I = invDatos();
-  if (!S.cfg || !S.cfg.claveG) return;
+  if (!S.cfg || !invCred()) return;
   let r = null, fallo = '';
   if (enRed()) {
     aviso('Buscando lo que está en camino…', 2000);
-    try { r = await llamar('enCamino', { claveG: S.cfg.claveG }, 20000); } catch (e) { r = null; }
+    try { r = await llamar('enCamino', invCuerpoG(), 20000); } catch (e) { r = null; }
     avisoQuita('Buscando lo que');
-    await alResponder(r); await invDeQuien(r);
+    await alResponder(r); await invDeQuien(r); alFaltarPermiso(r);
   }
   if (r && r.ok && Array.isArray(r.operaciones)) {
     I.camino = { al: String(r.al || ''), ops: N.recOperaciones(r.operaciones), ms: Date.now() };
@@ -458,7 +481,9 @@ function pintarInvMovs() {
 }
 function invPorQue(e) {
   return e === 'op' ? 'el servidor todavía no recibe inventario' : e === 'claveG' ? 'la clave de gerencia no vale' : e === 'clave' ? 'la clave de la tienda no vale' :
-    e === 'aparato' ? 'gerencia tiene bloqueado este aparato' : e === 'lleno' ? 'la hoja de captura de este gerente no tiene filas libres' : e === 'sin red' ? 'no hay red' : e === 'sin respuesta' ? 'el servidor no contestó' : e;
+    e === 'aparato' ? 'gerencia tiene bloqueado este aparato' : e === 'pendiente' ? 'este aparato espera el permiso de David' :
+    e === 'sinGerente' ? 'este aparato no tiene gerente en la lista de David (o esa gerente no está activa)' : e === 'tienda' ? 'en la lista de David este aparato está en otra tienda' :
+    e === 'altas' ? 'hay demasiados aparatos esperando permiso' : e === 'lleno' ? 'la hoja de captura de este gerente no tiene filas libres' : e === 'sin red' ? 'no hay red' : e === 'sin respuesta' ? 'el servidor no contestó' : e;
 }
 function invVer(id) {
   const m = invDatos().movs.filter(x => x.id === id)[0];
@@ -507,7 +532,8 @@ async function invDevolver(id) {
 function invSonMios() {
   const k = invK(), suyos = invAdoptables();
   if (!k || !suyos.length) return;
-  hoja('Mandar con mi clave', [el('p', { text: invPl(suyos.length, 'movimiento que nunca se mandó quedará', 'movimientos que nunca se mandaron quedarán') + ' a nombre de la clave de gerencia que tiene ahora este aparato.' }),
+  hoja(listaAqui() ? 'Mandar con mi gerente' : 'Mandar con mi clave', [el('p', { text: invPl(suyos.length, 'movimiento que nunca se mandó quedará', 'movimientos que nunca se mandaron quedarán') +
+      (listaAqui() ? ' a nombre del gerente que tiene ahora este aparato en la lista de David (' + invGerente() + ').' : ' a nombre de la clave de gerencia que tiene ahora este aparato.') }),
     acciones('Son míos: mandar', async () => {
       suyos.forEach(m => { m.kg = k; });
       try { await invGuardar(); } catch (e) { enHoja('No se pudo guardar en este aparato.'); return; }
@@ -520,20 +546,22 @@ function pintarInvFranjas() {
   const pend = invPorMandar(), e = S.invError || '';
   if (!S.meta.zonas) franja('azul', 'Este servidor todavía no manda la lista de zonas: se usan las de siempre.');
   const aj = invAjenos(), adoptables = invAdoptables().length;
-  if (aj.length) franja('azul', 'Hay ' + aj.length + ' movimiento(s) registrados con otra clave de gerencia: siguen su camino cuando esa persona entre con la suya.' + (adoptables ? ' ' + adoptables + ' nunca se mandaron.' : ''),
+  if (aj.length) franja('azul', 'Hay ' + aj.length + (listaAqui() ? ' movimiento(s) registrados con otro permiso de gerencia (otro gerente, o una clave de antes): siguen su camino cuando este aparato vuelva a tenerlo.' : ' movimiento(s) registrados con otra clave de gerencia: siguen su camino cuando esa persona entre con la suya.') + (adoptables ? ' ' + adoptables + ' nunca se mandaron.' : ''),
     adoptables ? el('button', { type: 'button', id: 'invSonMios', text: 'Son míos', onclick: invSonMios }) : null);
   if (!pend) return;
   const guardado = 'Lo registrado sigue guardado en este aparato (' + pend + ' por mandar)';
   if (e === 'op') franja('ambar', 'El servidor todavía no recibe inventario. ' + guardado + ' y se manda cuando esté listo.', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
   else if (e === 'claveG') franja('roja', 'La clave de gerencia no vale. ' + guardado + '.', el('button', { type: 'button', text: 'Escribir la clave', onclick: invPedirClave }));
   else if (e === 'lleno') franja('roja', 'La hoja de captura de este gerente no tiene filas libres para esto. ' + guardado + '. Cuando gerencia haga sitio en esa hoja, toca «Probar otra vez».', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
-  else if (e === 'clave' || e === 'aparato' || e === 'cuerpo') franja('roja', 'El servidor no acepta lo que manda este aparato (' + invPorQue(e) + '). ' + guardado + '.', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
+  else if (S.permiso) franja('ambar', 'Este aparato espera su permiso en la lista de David (código ' + S.cfg.dispositivo + '). ' + guardado + ' y se manda solo cuando lo apruebe.');      // (W4.0)
+  else if (e === 'sinGerente') franja('roja', 'Este aparato no tiene gerente en la lista de David, o esa gerente no está activa. ' + guardado + '. Avisa a David.', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
+  else if (e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'tienda' || e === 'altas') franja('roja', 'El servidor no acepta lo que manda este aparato (' + invPorQue(e) + '). ' + guardado + '.', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
   else if (e) franja('ambar', 'Hay ' + pend + ' movimiento(s) sin mandar (' + invPorQue(e) + (e === 'sin respuesta' && S.invFallo ? ': ' + S.invFallo : '') + '). Se mandan solos.');
 }
 
 // ------------------------------------------------------------------------------------- mandar y preguntar despues
 async function invMandar(aMano) {
-  if (S.invEnviando || !S.cfg || !S.cfg.claveG) return;
+  if (S.invEnviando || !S.cfg || !invCred()) return;
   if (S.invParado && !aMano) return;
   S.invEnviando = true; clearTimeout(S.invReintento);
   const I = invDatos();
@@ -547,16 +575,21 @@ async function invMandar(aMano) {
       m.dudoso = true; if (!m.kg) m.kg = invK();
       try { await invGuardar(); } catch (e) {}
       let r = null;
-      try { r = await llamar('inventario', { claveG: S.cfg.claveG, movimiento: N.invCuerpo(m) }); S.invFallo = ''; } catch (e) { r = null; S.invFallo = porQueFallo(e); }
+      try { r = await llamar('inventario', Object.assign(invCuerpoG(), { movimiento: N.invCuerpo(m) })); S.invFallo = ''; } catch (e) { r = null; S.invFallo = porQueFallo(e); }
       await alResponder(r); await invDeQuien(r);
+      const espera = alFaltarPermiso(r);      // (W4.0) falta el permiso del aparato: se pide solo; al llegar, lo registrado sale
       const t = N.invTrasMandar(r, m);
       m.dudoso = t.aclara ? false : (dudaAntes || t.dudoso); if (t.estado === 'enviada') m.enviadaMs = Date.now();      // (W4) un rechazo por la forma quita la duda de antes
       m.estado = t.estado; m.error = t.error; if (t.detalle) m.detalle = t.detalle; if (r && r.ok && r.gerente) m.gerente = String(r.gerente);
+      // (W4.0) en modo lista el servidor escribe en el archivo del gerente de la fila del aparato y dice cual fue: el movimiento queda atado a ESE
+      // (si David se lo cambio y el servidor no miro el 'gerente' del cuerpo, es de el de quien hay que preguntar por el)
+      if (t.estado === 'enviada' && r.gerente && listaAqui()) m.kg = N.invHuella(N.claveDeLista(String(r.gerente)));
       if (t.estado === 'rechazada') aviso('El servidor no aceptó «' + invTitulo(m) + '»: tócalo para ver por qué.', 5000);      // (W4) que no se quede a la vista el 'Se manda solo' de al registrar
       try { await invGuardar(); } catch (e) {}
       if (t.estado === 'pendiente') {
-        S.invError = t.error; S.invParado = t.parar; S.invIntentos = (S.invIntentos || 0) + 1;
-        if (!t.parar) S.invReintento = setTimeout(() => invMandar(), window.__esperaMs ? window.__esperaMs(S.invIntentos) : N.espera(S.invIntentos));
+        S.invError = t.error; S.invParado = t.parar || espera; S.invIntentos = (S.invIntentos || 0) + 1;
+        if (t.error === 'sinGerente' && !invMio(m)) { S.invError = ''; S.invParado = false; break; }      // (W4.0) el gerente cambio: ese movimiento ya no es de este aparato; nada suyo esta parado
+        if (!S.invParado) S.invReintento = setTimeout(() => invMandar(), window.__esperaMs ? window.__esperaMs(S.invIntentos) : N.espera(S.invIntentos));
         break;
       }
       S.invError = ''; S.invParado = false; S.invIntentos = 0;
@@ -566,7 +599,7 @@ async function invMandar(aMano) {
 // lo que esta en la cola del director: se pregunta de vez en cuando hasta que diga aplicado o por revisar
 async function invConsultar() {
   clearTimeout(S.invConsulta);
-  if (!S.cfg || !S.cfg.claveG) return;
+  if (!S.cfg || !invCred() || S.permiso) return;      // (W4.0) esperando el permiso no se pregunta: al llegar, se vuelve a empezar
   // (W3.5b) se pregunta por lo que esta en la cola y por lo que quedo por revisar (puede arreglarse en la hoja de captura); primero, la cola
   const I = invDatos(), cola = N.invPorPreguntar(I.movs, invK(), Date.now());
   if (!cola.length) return;
@@ -574,8 +607,9 @@ async function invConsultar() {
     S.invConsultando = true;
     try {
       let r = null;
-      try { r = await llamar('invEstado', { claveG: S.cfg.claveG, ids: cola.slice(0, 50).map(m => m.id) }, 20000); } catch (e) { r = null; }
+      try { r = await llamar('invEstado', Object.assign(invCuerpoG(), { ids: cola.slice(0, 50).map(m => m.id) }), 20000); } catch (e) { r = null; }
       await alResponder(r); await invDeQuien(r);
+      if (alFaltarPermiso(r)) return;
       if (r && r.ok && Array.isArray(r.estados)) {
         let cambio = false;
         r.estados.forEach(e => {
@@ -591,7 +625,7 @@ async function invConsultar() {
   const sigue = N.invPorPreguntar(invDatos().movs, invK(), Date.now());
   if (sigue.length) S.invConsulta = setTimeout(invConsultar, invCadaMs(sigue));
 }
-async function invAlVolver() { if (S.cfg && S.cfg.claveG) { await invAtarViejos(); invMandar(); invConsultar(); } }
+async function invAlVolver() { if (S.cfg && invCred()) { await invAtarViejos(); invMandar(); invConsultar(); } }
 function invIniciar() {
   $('invEscanear').addEventListener('click', invEscanear);
   $('invCaja').addEventListener('input', invSugerir);
@@ -605,7 +639,7 @@ function invIniciar() {
   $('recDejar').addEventListener('click', recDejar);
 }
 // Para las simulaciones (no cambia nada de la pantalla):
-window.__inv = () => { const I = invDatos(); return { gerente: (S.cfg && S.cfg.gerente) || '', borrador: I.borrador.map(l => ({ codigo: l.codigo, cantidad: l.cantidad })), tocadas: I.borrador.map(l => l.t || 0), movs: I.movs.map(m => JSON.parse(JSON.stringify(m))), error: S.invError || '', parado: !!S.invParado, camara: !!S.invCam, claveG: !!(S.cfg && S.cfg.claveG), kg: invK(), ajenos: invAjenos().length, rec: I.rec ? JSON.parse(JSON.stringify(I.rec)) : null, camino: I.camino ? JSON.parse(JSON.stringify(I.camino)) : null }; };
+window.__inv = () => { const I = invDatos(); return { gerente: invGerente(), borrador: I.borrador.map(l => ({ codigo: l.codigo, cantidad: l.cantidad })), tocadas: I.borrador.map(l => l.t || 0), movs: I.movs.map(m => JSON.parse(JSON.stringify(m))), error: S.invError || '', parado: !!S.invParado, camara: !!S.invCam, claveG: !!(S.cfg && S.cfg.claveG), cred: !!invCred(), enLista: !!listaAqui(), kg: invK(), ajenos: invAjenos().length, rec: I.rec ? JSON.parse(JSON.stringify(I.rec)) : null, camino: I.camino ? JSON.parse(JSON.stringify(I.camino)) : null }; };
 window.__invLeido = cod => invLeido(cod);
 window.__invSinAtar = async () => { invDatos().movs.forEach(m => { delete m.kg; delete m.dudoso; }); await invGuardar(); };   // como los dejo la version anterior
 window.__invConsultar = () => invConsultar();

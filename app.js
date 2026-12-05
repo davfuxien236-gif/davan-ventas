@@ -10,9 +10,15 @@ const S = {
   ticket: [], fijo: null,                         // el ticket en curso y, si se anade a uno de hoy, cual
   enviando: false, bajando: false, error: '', parado: false, intentos: 0, reintento: null, versionVieja: false,
   desfase: null, relojFila: 'ok', sw: false, persistente: null, flujo: null, versionNueva: false, tiempos: {},
-  trayendo: false, reenvioMs: 0, reenviadas: 0                  // W3: lo de la otra tablet y lo que al servidor le faltaba
+  trayendo: false, reenvioMs: 0, reenviadas: 0,                 // W3: lo de la otra tablet y lo que al servidor le faltaba
+  permiso: null, pidiendo: false, permisoT: null, permisoN: 0,  // (W4.0) un aparato ya preparado que pide o espera su permiso
+  espera: null, esperando: false, esperaT: null, tiendaLista: ''   // (W4.0) el aparato sin preparar que espera a que David lo apruebe
 };
 const esperaSubir = () => window.__timeoutMs || 30000;
+// (W4.0) EL SECRETO DEL APARATO vive aqui y en lo guardado: nunca en la pantalla, ni en S, ni en lo que miran las simulaciones
+let _secreto = '';
+// cada cuanto pregunta por su permiso un aparato que espera: 20 s los primeros 10 minutos; despues, cada minuto
+const altaCadaMs = n => { const ms = window.__esperaAltaMs || 20000; return n < 30 ? ms : ms * 3; };
 
 // ------------------------------------------------------------------------------------------------- piezas sueltas
 function el(tag, attrs, hijos) {
@@ -74,7 +80,9 @@ function ctxAhora() {
 // verdad decia 'El servidor no contesto' y al extremo no le llegaba nada). Un POST no se guarda en el navegador: no hace falta.
 async function llamar(op, cuerpo, ms, cfg) {
   const c = cfg || S.cfg;
-  const body = JSON.stringify(Object.assign({ op, tienda: c.tienda, clave: c.clave, dispositivo: c.dispositivo, version: N.VERSION }, cuerpo || {}));
+  // (W4.0) el secreto va en el CUERPO (nunca en la direccion) y solo cuando hace falta: al pedir el alta y en modo lista
+  const sec = (op === 'alta' || c.modo === 'lista') && _secreto ? _secreto : undefined;
+  const body = JSON.stringify(Object.assign({ op, tienda: c.tienda, clave: op === 'alta' ? undefined : c.clave, dispositivo: c.dispositivo, version: N.VERSION, secreto: sec }, cuerpo || {}));   // el 'alta' no lleva ninguna clave
   if (window.__extremoLocal) { await new Promise(r => setTimeout(r, 120)); return JSON.parse(JSON.stringify(window.__extremoLocal.procesar(body))); }
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || esperaSubir());
   try {
@@ -116,11 +124,130 @@ async function alResponder(r) {
   if (sc !== null && sc !== !!S.meta.sinClaves) {
     S.meta.sinClaves = sc;
     try { await DB.metaSet({ sinClaves: sc }); } catch (e) {}
-    pintarFranjas(); ver($('pesInv'), invSePuede());
+    // (W4.0) al entrar en modo prueba, el nombre de gerente que el aparato recordaba ya no vale: lo dira el servidor
+    if (sc && S.cfg && S.cfg.gerente) { delete S.cfg.gerente; S.meta.cfg = S.cfg; try { await DB.metaSet({ cfg: S.cfg }); } catch (e) {} }
+    alCambiarPermisos();
+  }
+  // (W4.0) EL MODO LISTA: 'bajar' dice (tambien cuando contesta 'igual') si este aparato vende y quien es su gerente
+  const li = N.listaDe(r);
+  if (li && S.cfg && S.cfg.modo === 'lista' && (!S.meta.lista || S.meta.lista.venta !== li.venta || S.meta.lista.gerente !== li.gerente)) {
+    S.meta.lista = li;
+    try { await DB.metaSet({ lista: li }); } catch (e) {}
+    alCambiarPermisos();
   }
 }
-// Inventario se ofrece en un aparato con la clave de gerencia o, en modo prueba, en cualquiera
-function invSePuede() { return !!(S.cfg && (S.cfg.claveG || S.meta.sinClaves)); }
+// (W4.0) EL MODO LISTA: el aparato entra por la lista de aparatos de David (su fila dice si vende y quien es su gerente), sin claves.
+// Con el servidor en modo prueba la lista no cuenta: el modo prueba gana a todo.
+function enLista() { return !!(S.cfg && S.cfg.modo === 'lista' && !S.meta.sinClaves); }
+function listaAqui() { return enLista() ? (S.meta.lista || { venta: true, gerente: '' }) : null; }
+function ventaSePuede() { const l = listaAqui(); return !l || l.venta !== false; }
+// Inventario se ofrece: en modo lista, en el aparato al que David le puso gerente; si no, en uno con la clave de gerencia o, en modo
+// prueba, en cualquiera
+function invSePuede() { const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
+function verPestanas() {
+  const v = ventaSePuede();
+  document.querySelectorAll('#pestanas button').forEach(b => ver(b, b.getAttribute('data-v') === 'vInv' ? invSePuede() : v));
+}
+const vistaAbierta = id => !$(id).classList.contains('oculto');
+// un aparato sin permiso de venta (el celular de una gerente) abre en Inventario
+function soloInventario() { verVista('vInv'); pintarCabecera(); pintarFranjas(); invAlVolver(); }
+// lo que se ve cambia con los permisos: las pestanas, las franjas y, si el aparato deja de vender (o de llevar inventario), la vista.
+// No se quita de delante una hoja abierta ni un ticket a medias: eso se mira otra vez cada minuto.
+function alCambiarPermisos() {
+  pintarFranjas(); verPestanas();
+  if (!S.cfg) return;
+  pintarCabecera();
+  if (!$('velo').classList.contains('oculto') || S.ticket.length) return;
+  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
+  else if (vistaAbierta('vQuien')) ver($('quienGerencia'), !listaAqui() || invSePuede());
+  else if (vistaAbierta('vInv') && !invSePuede() && ventaSePuede()) { if (S.vendedora) { verVista('vHoy'); pintarTodo(); } else elegirVendedora(); }
+  else if (vistaAbierta('vInv')) pintarInv();
+}
+
+// ------------------------------------------------------------------------------------------- el secreto y el permiso
+// (W4.0; contrato del alta, 2) EL SECRETO: 32 bytes al azar que este aparato crea una sola vez y guarda. No se ensena nunca. Sin azar de
+// verdad (crypto) no se crea, y entonces no se pide el alta.
+async function secretoDelAparato() {
+  if (N.secretoValido(_secreto)) return _secreto;
+  let x = await DB.metaGet('secreto');
+  if (!N.secretoValido(x)) {
+    if (!window.crypto || !window.crypto.getRandomValues) throw new Error('este navegador no da azar seguro');
+    const b = new Uint8Array(32); window.crypto.getRandomValues(b);
+    x = N.secretoNuevo(Array.from(b));
+    if (!N.secretoValido(x)) throw new Error('no se pudo crear el permiso');
+    await DB.metaSet({ secreto: x });
+  }
+  _secreto = x;
+  return x;
+}
+// (W4.0) UN APARATO YA PREPARADO al que el servidor le dice que no esta en la lista ('aparato': sin alta, o caducado) o que espera
+// ('pendiente'): pide su permiso solo, con 'alta' y su secreto, y pregunta de vez en cuando. Lo vendido se queda guardado y sale al
+// aprobarlo David. Devuelve true si la respuesta era eso.
+function alFaltarPermiso(r) {
+  const que = N.faltaPermiso(r);
+  if (!que || !S.cfg) return false;
+  if (!S.permiso) { S.permiso = { estado: que }; S.permisoN = 0; }
+  else if (que !== 'PIDE' && S.permiso.estado !== que && !S.pidiendo) S.permiso = { estado: que };
+  if (!S.pidiendo && !S.permisoT) pedirPermiso();
+  return true;
+}
+function programarPermiso() { clearTimeout(S.permisoT); S.permisoT = setTimeout(() => { S.permisoT = null; pedirPermiso(); }, altaCadaMs(S.permisoN)); }
+async function pedirPermiso(aMano) {
+  clearTimeout(S.permisoT); S.permisoT = null;
+  if (S.pidiendo || !S.cfg || !S.permiso) return;
+  if (document.hidden && !aMano) return;                         // con la pantalla apagada no se pregunta: se pregunta al volver
+  if (!enRed()) { programarPermiso(); return; }
+  S.pidiendo = true;
+  let otra = true;                                                // se pregunta otra vez dentro de un rato?
+  try {
+    await secretoDelAparato();
+    S.permisoN++;
+    let r = null;
+    try { r = await llamar('alta', {}, 30000); } catch (e) { r = null; }
+    await alResponder(r);
+    const a = N.altaDe(r);
+    if (a.modo === 'prueba') { otra = false; quitarPermiso(); }                     // el servidor volvio al modo prueba: todo como antes
+    else if (a.modo === 'claves') { otra = false; S.permiso = null; }                // un servidor con claves: lo suyo es la franja de siempre
+    else if (a.modo === 'lista') {
+      if (a.estado === 'ACTIVO' && (a.venta || a.gerente)) { otra = false; await pasarALista(a); }
+      else if (a.estado === 'ACTIVO') S.permiso = { estado: 'FALTA' };
+      else if (a.estado === 'PENDIENTE' || a.estado === 'CADUCADO') S.permiso = { estado: 'PENDIENTE' };
+      else if (a.estado === 'LLENO') S.permiso = { estado: 'LLENO', detalle: a.detalle };
+      else if (a.estado === 'BLOQUEADO') { otra = false; S.permiso = null; S.error = 'aparato'; S.aparatoDetalle = 'bloqueado'; S.parado = true; }   // la franja de siempre: gerencia lo bloqueo
+      else { otra = false; S.permiso = { estado: a.estado, detalle: a.detalle }; }   // OTRA, RARO: no se arregla preguntando
+    } else if (a.error === 'version') { otra = false; S.versionVieja = true; renovarPantalla(); }
+    // lo demas (no contesto, o no se entiende): se queda como estaba y se pregunta otra vez
+  } catch (e) { otra = false; S.permiso = { estado: 'RARO', detalle: (e && e.message) || 'error' }; }
+  finally { S.pidiendo = false; if (otra && S.permiso) programarPermiso(); pintarFranjas(); if (vistaAbierta('vInv')) pintarInv(); }
+}
+// David lo aprobo: el aparato pasa a modo lista (ya no guarda ninguna clave) y lo guardado sale
+async function pasarALista(a) {
+  const cfg = Object.assign({}, S.cfg, { modo: 'lista' });
+  delete cfg.clave; delete cfg.claveG; delete cfg.gerente;
+  const lista = { venta: a.venta, gerente: a.gerente };
+  try { await DB.metaSet({ cfg, lista }); } catch (e) {}          // si no se guarda, al abrir otra vez lo pide de nuevo: no se pierde nada
+  S.cfg = cfg; S.meta.cfg = cfg; S.meta.lista = lista;
+  if (a.tienda && a.tienda !== cfg.tienda) S.tiendaLista = a.tienda;      // en la lista esta en otra tienda: lo dira cada llamada
+  quitarPermiso();
+}
+function quitarPermiso() {
+  S.permiso = null; clearTimeout(S.permisoT); S.permisoT = null; S.permisoN = 0;
+  if (S.error === 'aparato' || S.error === 'pendiente') { S.error = ''; S.parado = false; }
+  if (S.invError === 'aparato' || S.invError === 'pendiente') { S.invError = ''; S.invParado = false; }
+  alCambiarPermisos();
+  mandar(); bajarYa(0); invAlVolver();
+}
+function bajarYa(n) { if (S.bajando && n < 20) { setTimeout(() => bajarYa(n + 1), 500); return; } bajar(); }
+function textoPermiso(pm, pend) {
+  const cod = S.cfg.dispositivo;
+  const guardado = pend ? ' Lo vendido se queda guardado aquí (' + pend + ' por mandar) y sale solo cuando lo apruebe.' : ' Lo que se venda se queda guardado aquí y sale solo cuando lo apruebe.';
+  if (pm.estado === 'PENDIENTE') return ['ambar', 'Este aparato espera el permiso de David. Dile este código: ' + cod + '.' + guardado];
+  if (pm.estado === 'FALTA') return ['ambar', 'David ya aprobó este aparato (' + cod + '), pero falta que le marque Venta o le ponga un Gerente en su lista.' + guardado];
+  if (pm.estado === 'LLENO') return ['ambar', 'Hay demasiados aparatos esperando permiso' + (pm.detalle ? ' (' + pm.detalle + ')' : '') + '. Avisa a David: este aparato (' + cod + ') lo pide otra vez solo.' + guardado];
+  if (pm.estado === 'OTRA') return ['roja', 'El código de este aparato (' + cod + ') ya está en la lista de David con otro permiso. Avisa a David: si borra esa fila, este aparato pide el suyo.' + (pend ? ' Lo vendido sigue guardado aquí (' + pend + ' por mandar).' : '')];
+  if (pm.estado === 'PIDE') return ['ambar', 'Este servidor pide permiso por aparato: pidiéndolo… (código ' + cod + ').' + guardado];
+  return ['roja', 'El servidor no acepta este aparato' + (pm.detalle ? ' (' + pm.detalle + ')' : '') + '. Avisa a David.' + (pend ? ' Lo vendido sigue guardado aquí (' + pend + ' por mandar).' : '')];
+}
 
 // ------------------------------------------------------------------------------------------------------ mandar
 // 'subir' solo cuando hay filas por mandar; la tanda, de 50; lo repetido cuenta como mandado; con 'clave' o 'aparato'
@@ -147,8 +274,11 @@ async function mandar(aMano) {
         S.filas.forEach(f => { const c = por[f.id]; if (c) { f.estado = c.estado; if (c.recibida) f.recibida = c.recibida; if (c.motivo) f.motivo = c.motivo; } });
       }
       if (s.error) {
-        S.error = s.error; S.parado = s.parar; S.intentos++;
-        if (!s.parar) programarReintento();
+        const espera = alFaltarPermiso(r);      // (W4.0) falta el permiso del aparato: se pide solo; al llegar, lo guardado sale
+        S.error = s.error; S.parado = s.parar || espera; S.intentos++;
+        if (s.error === 'tienda' && r && r.tienda) S.tiendaLista = String(r.tienda).slice(0, 40);
+        if (s.error === 'aparato') S.aparatoDetalle = String((r && r.detalle) || '');
+        if (!S.parado) programarReintento();
         break;
       }
       S.error = ''; S.parado = false; S.intentos = 0;
@@ -166,7 +296,9 @@ function programarReintento() {
 // ------------------------------------------------------------------------------------------------------- bajar
 // Al abrir, cada 15 min y a mano: el catalogo, los apartados, las listas y las vendedoras, si el sello cambio.
 async function guardarPaquete(r) {
-  const meta = { sello: r.sello, tiendaInfo: r.tienda, listas: r.listas, vendedoras: r.vendedoras, colores: r.colores, p6: r.p6, apartados: r.apartados,
+  // (W4.0) a un aparato sin permiso de venta el paquete le llega sin vendedoras, apartados ni listas: se quedan vacios
+  const meta = { sello: r.sello, tiendaInfo: (r.tienda && typeof r.tienda === 'object') ? r.tienda : (S.meta.tiendaInfo || null), listas: r.listas || null,
+                 vendedoras: Array.isArray(r.vendedoras) ? r.vendedoras : [], colores: r.colores, p6: r.p6, apartados: Array.isArray(r.apartados) ? r.apartados : [],
                  apartadosAl: r.apartadosAl || '', catalogoMs: Date.now(), catalogoN: r.catalogo.length, zonas: Array.isArray(r.zonas) ? r.zonas : null,
                  tipos: Array.isArray(r.tipos) ? r.tipos.map(String) : null };      // (W4, 23/11) lo que el extremo sabe recibir (su 'c')
   await DB.paqueteGuardar(r.catalogo, meta);
@@ -199,7 +331,8 @@ function ponerCatalogo(filas) {
   S.p6 = {}; (S.meta.p6 || []).forEach(c => { S.p6[String(c).trim().toUpperCase()] = true; });
 }
 async function bajar(aMano, ms) {
-  if (S.bajando || !S.cfg) return;
+  if (!S.cfg) return;
+  if (S.bajando) { if (aMano) S.bajarOtra = true; return; }      // (W4.0) pedido a mano mientras ya baja: se baja otra vez al acabar (lo de la lista pudo cambiar entre medias)
   if (!enRed()) { if (aMano) aviso('Sin red: se queda el catálogo que hay'); return; }
   S.bajando = true;
   try {
@@ -208,12 +341,16 @@ async function bajar(aMano, ms) {
     if (!r) { if (aMano) aviso('El servidor no contestó: se queda el catálogo que hay'); return; }
     await alResponder(r);
     if (!r.ok) {
-      if (r.error === 'clave' || r.error === 'aparato') { S.error = r.error; S.parado = true; }
+      const espera = alFaltarPermiso(r);      // (W4.0)
+      if (r.error === 'clave' || r.error === 'aparato' || r.error === 'pendiente' || r.error === 'tienda') { S.error = r.error; S.parado = true; }
+      if (r.error === 'tienda' && r.tienda) S.tiendaLista = String(r.tienda).slice(0, 40);
+      if (r.error === 'aparato') S.aparatoDetalle = String(r.detalle || '');
       if (r.error === 'version') { S.versionVieja = true; renovarPantalla(); }
-      if (aMano) aviso('El servidor contestó: ' + r.error);
+      if (aMano) aviso(espera ? 'Este aparato espera su permiso: se queda el catálogo que hay' : 'El servidor contestó: ' + r.error);
       return;
     }
     S.versionVieja = false;
+    if (S.permiso) { S.permiso = null; clearTimeout(S.permisoT); S.permisoT = null; }      // (W4.0) ya entra: no hay nada que esperar
     S.meta.vivo = r.vivo || null; S.meta.bajadoMs = Date.now();
     await DB.metaSet({ vivo: S.meta.vivo, bajadoMs: S.meta.bajadoMs });
     await guardarExis(r.exis);
@@ -231,10 +368,10 @@ async function bajar(aMano, ms) {
       if (r.igual) S.catalogoCorto = null;        // lo publicado vuelve a ser lo que la tablet ya tiene
       if (aMano) aviso('El catálogo ya está al día');
     }
-    if (S.parado && (S.error === 'clave' || S.error === 'aparato')) { S.parado = false; S.error = ''; mandar(); }
+    if (S.parado && (S.error === 'clave' || S.error === 'aparato' || S.error === 'pendiente' || S.error === 'tienda' || (S.error === 'soloInventario' && ventaSePuede()))) { S.parado = false; S.error = ''; mandar(); }
     try { await trasBajar(r, aMano); } catch (e) {}
   } catch (e) { if (aMano) aviso('No se pudo guardar el catálogo (' + (e && (e.name || e.message)) + ')'); }
-  finally { S.bajando = false; pintarTodo(); }
+  finally { S.bajando = false; pintarTodo(); if (S.bajarOtra) { S.bajarOtra = false; setTimeout(() => bajar(true), 0); } }
 }
 // W3: con lo que el servidor dice tener de hoy (vivo.hoy; un extremo de antes no lo da y aqui no pasa nada):
 // (1) si le faltan filas que esta tablet dio por mandadas, se mandan otra vez (lo que ya este vuelve como repetido), como
@@ -311,7 +448,7 @@ function pintarCabecera() {
   if (!S.cfg) return;
   $('cabTienda').textContent = tiendaInfo().nombre || S.cfg.tienda;
   const tv = S.vendedora ? turnoDe(S.vendedora.nombre) : null;
-  $('cabVend').textContent = S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
+  $('cabVend').textContent = !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
   $('cabFecha').textContent = fechaBonita(hoy()) + (marca() ? ' · tablet ' + marca() : '');
   const con = enRed();
   $('red').textContent = con ? 'con red' : 'SIN RED: se vende igual';
@@ -325,8 +462,16 @@ function pintarFranjas() {
   if (!S.cfg) return;
   if (S.meta.sinClaves) franja('ambar', 'MODO PRUEBA: este servidor no pide claves. Es solo para probar.');      // (W3.2)
   const pend = S.filas.filter(f => f.estado === 'pendiente').length, mal = S.filas.filter(f => f.estado === 'rechazada');
-  if (S.error === 'clave') franja('roja', 'La clave de la tienda no vale. Lo que se vende se queda guardado en esta tablet (' + pend + ' por mandar). Avisa a gerencia.',
+  const probar = () => el('button', { type: 'button', text: 'Probar otra vez', onclick: () => { mandar(true); bajar(true); } });
+  if (S.permiso) {      // (W4.0) el aparato pide o espera su permiso en la lista de David
+    const tp = textoPermiso(S.permiso, pend);
+    franja(tp[0], tp[1], el('button', { type: 'button', id: 'permisoYa', text: 'Preguntar ahora', onclick: () => pedirPermiso(true) }));
+  }
+  else if (S.error === 'tienda') franja('roja', 'En la lista de David este aparato está en ' + (S.tiendaLista || 'otra tienda') + ', y aquí está preparado para ' + S.cfg.tienda + '. Lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.', probar());
+  else if (S.error === 'soloInventario') franja('roja', 'David dejó este aparato solo para inventario: ya no manda ventas. Lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.', probar());
+  else if (S.error === 'clave') franja('roja', 'La clave de la tienda no vale. Lo que se vende se queda guardado en esta tablet (' + pend + ' por mandar). Avisa a gerencia.',
     el('button', { type: 'button', text: 'Escribir la clave', onclick: escribirClave }));
+  else if (S.error === 'aparato' && S.aparatoDetalle === 'secreto') franja('roja', textoPermiso({ estado: 'OTRA' }, pend)[1], probar());      // (W4.0) en la lista, su codigo tiene otro secreto (el aparato perdio el suyo)
   else if (S.error === 'aparato') franja('roja', 'Gerencia bloqueó esta tablet. Lo que se vende se queda guardado aquí (' + pend + ' por mandar). Avisa a gerencia.');
   else if (S.parado && S.error) franja('roja', 'El servidor no acepta lo que manda esta tablet (' + S.error + '). Lo vendido sigue guardado aquí (' + pend + '). Avisa a gerencia.',
     el('button', { type: 'button', text: 'Probar otra vez', onclick: () => mandar(true) }));
@@ -346,7 +491,8 @@ function pintarFranjas() {
         pintarTodo();
       } }) : null);
   }
-  if (S.vendedora) {      // W3: el turno de quien vende y la caja de hoy
+  if (!ventaSePuede()) franja('azul', 'Este aparato es solo de inventario: aquí no se vende.');      // (W4.0)
+  if (S.vendedora && ventaSePuede()) {      // W3: el turno de quien vende y la caja de hoy
     const tv = turnoDe(S.vendedora.nombre);
     if (tv.deOtroDia) franja('ambar', S.vendedora.nombre + ': tu turno del ' + fechaBonita(tv.dia) + ' quedó abierto. Marca tu salida, o tu entrada de hoy (gerencia pone la hora que falte).',
       el('button', { type: 'button', text: 'Mi turno', onclick: fTurno }));
@@ -539,10 +685,10 @@ function pintarRes() {
   $('exisPie').textContent = exisPie();                 // (W4) de cuando son las existencias que se ven
 }
 function verVista(id) {
-  ['vConfig', 'vQuien', 'vHoy', 'vBuscar', 'vInv'].forEach(v => ver($(v), v === id));
+  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vInv'].forEach(v => ver($(v), v === id));
   const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vInv';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
-  ver($('pesInv'), invSePuede());                              // Inventario, solo en un aparato con la clave de gerencia (o en modo prueba)
+  verPestanas();                                               // Inventario, solo con gerente en la lista, con la clave de gerencia o en modo prueba; la venta, si el aparato vende
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
   if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
@@ -590,6 +736,8 @@ async function escanear(destino, donde) {
 // ------------------------------------------------------------------------------------------------------ arranque
 async function cargar() {
   S.meta = await DB.metaTodo();
+  if (N.secretoValido(S.meta.secreto)) _secreto = S.meta.secreto;      // (W4.0) el secreto no se queda en S
+  delete S.meta.secreto;
   S.cfg = S.meta.cfg || null;
   if (!S.cfg) return;
   ponerCatalogo(await DB.catalogoTodo());
@@ -600,46 +748,178 @@ async function cargar() {
   const v = S.meta.vendedora;
   S.vendedora = (v && (S.meta.vendedoras || []).some(x => x[0] === v.nombre)) ? v : null;
 }
+// 22/11: hasta 3 intentos. En el iPad de verdad la primera llamada no llego y, recargando, si: una llamada que falla al momento (la
+// pestana recien vuelta de otra app, la red que despierta) suele pasar a la segunda. 'alta' (sin fila, o con la suya) y 'bajar' se
+// pueden repetir. av: donde se dice 'Probando otra vez'.
+async function llamar3(op, cuerpo, cfg, av) {
+  let r = null, fallo = '';
+  for (let i = 1; i <= 3 && !r; i++) {
+    if (i > 1) {
+      if (av) { vaciar(av); av.appendChild(el('div', { class: 'franja ambar' }, [el('span', { text: 'El servidor no contestó. Probando otra vez (' + i + ' de 3)…' })])); }
+      await new Promise(ok => setTimeout(ok, 2000));
+    }
+    try { r = await llamar(op, cuerpo, 60000, cfg); } catch (e) { r = null; fallo = porQueFallo(e); if (e && e.name === 'AbortError') break; }
+  }
+  if (av) vaciar(av);
+  return { r, fallo };
+}
+// (W4.0) PREPARAR EL APARATO. Sin clave escrita (lo normal: la casilla ni se ve), el aparato PIDE SU ALTA: en modo lista espera a que
+// David lo apruebe; en modo prueba entra sin clave, como en la W3.2; y solo si el servidor dice que pide las claves de antes sale la
+// casilla de la clave. Con una clave escrita, el camino de siempre.
 async function guardarConfig() {
   const b = $('cfgGuardar'), av = $('cfgAviso'); b.disabled = true; vaciar(av);
-  const decir = t => av.appendChild(el('div', { class: 'franja roja' }, [el('span', { text: t })]));
+  const decir = (t, color) => av.appendChild(el('div', { class: 'franja ' + (color || 'roja') }, [el('span', { text: t })]));
   try {
     const disp = (await DB.metaGet('dispositivo')) || N.nuevoDispositivo(Math.random);
-    const escrita = $('cfgClave').value.trim();      // (W3.2) vacia: se prueba sin clave; solo entra si el servidor esta en modo prueba
+    let escrita = $('cfgClave').value.trim();      // (W3.2) vacia: se prueba sin clave; solo entra si el servidor esta en modo prueba
     const cfg = { url: direccionLimpia($('cfgUrl').value), tienda: $('cfgTienda').value, clave: N.claveOSin(escrita), dispositivo: disp };
+    const noContesto = fallo => {
+      decir('El servidor no contestó. Mira la dirección y la red, y prueba otra vez. Si las dos están bien, recarga la página y vuelve a intentarlo.');
+      if (fallo) av.appendChild(el('div', { class: 'franja ambar', id: 'cfgDetalle' }, [el('span', { text: 'Para gerencia: ' + fallo + ' · a ' + sitioDe(cfg.url) })]));
+    };
     if (cfg.url !== $('cfgUrl').value) $('cfgUrl').value = cfg.url;          // lo que se usa es lo que se ve
     if (!window.__extremoLocal && !/^https?:\/\//.test(cfg.url)) { decir('Falta la dirección del servidor.'); return; }
     if (/^https?:\/\/script\.google\.com\//.test(cfg.url) && !/\/exec$/.test(cfg.url)) { decir('La dirección del servidor tiene que acabar en /exec: cópiala entera, sin nada detrás.'); return; }
     if (escrita && escrita.length < 24) { decir('La clave de la tienda tiene 24 letras o más: mírala bien.'); return; }
     await DB.metaSet({ dispositivo: disp });
-    // 22/11: hasta 3 intentos. En el iPad de verdad la primera llamada no llego y, recargando, si: una llamada que falla al
-    // momento (la pestana recien vuelta de otra app, la red que despierta) suele pasar a la segunda. 'bajar' solo lee.
-    let r = null, fallo = '';
-    for (let i = 1; i <= 3 && !r; i++) {
-      if (i > 1) {
-        vaciar(av); av.appendChild(el('div', { class: 'franja ambar' }, [el('span', { text: 'El servidor no contestó. Probando otra vez (' + i + ' de 3)…' })]));
-        await new Promise(ok => setTimeout(ok, 2000));
+    for (let vuelta = 0; vuelta < 2; vuelta++) {
+      if (!escrita) {      // (W4.0) el alta
+        try { await secretoDelAparato(); } catch (e) { decir('Este navegador no deja crear el permiso del aparato (' + ((e && e.message) || 'error') + '). Prueba con otro navegador.'); return; }
+        const x = await llamar3('alta', {}, cfg, av);
+        if (!x.r) { noContesto(x.fallo); return; }
+        const que = await trasAlta(N.altaDe(x.r), cfg, decir);
+        if (que === 'claves') { ver($('cfgClaveCaja'), true); decir('Este servidor pide la clave de la tienda: escríbela.'); $('cfgClave').focus(); return; }
+        if (que === 'fallo') { noContesto(''); return; }
+        if (que !== 'prueba') return;      // ya entro, se quedo esperando, o ya se dijo por que no
       }
-      try { r = await llamar('bajar', { sello: '', exis: '' }, 60000, cfg); } catch (e) { r = null; fallo = porQueFallo(e); if (e && e.name === 'AbortError') break; }
-    }
-    vaciar(av);
-    if (!r) {
-      decir('El servidor no contestó. Mira la dirección y la red, y prueba otra vez. Si las dos están bien, recarga la página y vuelve a intentarlo.');
-      if (fallo) av.appendChild(el('div', { class: 'franja ambar', id: 'cfgDetalle' }, [el('span', { text: 'Para gerencia: ' + fallo + ' · a ' + sitioDe(cfg.url) })]));
+      const y = await llamar3('bajar', { sello: '', exis: '' }, cfg, av), r = y.r;
+      if (!r) { noContesto(y.fallo); return; }
+      if (r.ok) { await quedarPreparado(cfg, r, null); return; }
+      if (escrita && N.faltaPermiso(r) && vuelta === 0) {      // se escribio una clave, pero este servidor va por lista: se pide el alta
+        escrita = ''; $('cfgClave').value = ''; ver($('cfgClaveCaja'), false); cfg.clave = N.SIN_CLAVE;
+        continue;
+      }
+      if (r.error === 'clave' && !escrita) ver($('cfgClaveCaja'), true);
+      decir(r.error === 'clave' ? (escrita ? 'La clave o la tienda no valen.' : 'Este servidor pide la clave de la tienda: escríbela.') : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' : 'El servidor contestó: ' + r.error + '.');
       return;
     }
-    if (!r.ok) { decir(r.error === 'clave' ? (escrita ? 'La clave o la tienda no valen.' : 'Este servidor pide la clave de la tienda: escríbela.') : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' : 'El servidor contestó: ' + r.error + '.'); return; }
-    S.cfg = cfg; S.meta.cfg = cfg;
-    await DB.metaSet({ cfg, marca: r.marca || '', vivo: r.vivo || null, bajadoMs: Date.now() });
-    S.meta.marca = r.marca || ''; S.meta.vivo = r.vivo || null;
-    await alResponder(r);
-    await guardarPaquete(r);
-    await guardarExis(r.exis);      // (W4) las existencias, ya al preparar la tablet (antes no llegaban hasta el 'bajar' siguiente: 15 minutos sin ellas)
-    elegirVendedora();
   } catch (e) { decir('No se pudo preparar (' + (e && (e.name || e.message)) + ').'); }
   finally { b.disabled = false; }
 }
+// el aparato queda preparado con lo que trajo 'bajar' (lista: lo que su fila dice de el, en modo lista)
+async function quedarPreparado(cfg, r, lista) {
+  const m = { cfg, marca: r.marca || '', vivo: r.vivo || null, bajadoMs: Date.now(), esperando: null };
+  if (lista) m.lista = lista;
+  await DB.metaSet(m);
+  S.cfg = cfg; S.meta.cfg = cfg; S.meta.marca = r.marca || ''; S.meta.vivo = r.vivo || null; S.meta.esperando = null;
+  if (lista) S.meta.lista = lista;
+  S.espera = null; clearTimeout(S.esperaT);
+  await alResponder(r);
+  await guardarPaquete(r);
+  await guardarExis(r.exis);      // (W4) las existencias, ya al preparar la tablet (antes no llegaban hasta el 'bajar' siguiente: 15 minutos sin ellas)
+  if (ventaSePuede()) elegirVendedora(); else soloInventario();
+}
+// (W4.0) lo que toca tras preguntar por el alta, al preparar el aparato o mientras espera. Devuelve 'dentro' (ya entro), 'espera' (se
+// queda esperando a David), 'prueba' (servidor en modo prueba: se entra sin clave), 'claves' (pide la clave de antes), 'fallo' (no se
+// entendio la respuesta) o 'para' (ya se dijo por que no)
+async function trasAlta(a, cfg, decir) {
+  if (a.modo === 'prueba' || a.modo === 'claves') return a.modo;
+  if (a.modo === 'fallo') {
+    if (a.error === 'sin respuesta') return 'fallo';
+    if (a.error === 'version') { decir('Esta pantalla es de una versión anterior a la que pide el servidor: recarga la página con red.'); renovarPantalla(); return 'para'; }
+    decir('El servidor contestó: ' + a.error + (a.detalle ? ' (' + a.detalle + ')' : '') + '.');
+    return 'para';
+  }
+  const cod = cfg.dispositivo;
+  if (a.estado === 'ACTIVO' && (a.venta || a.gerente)) return entrarLista(cfg, a, decir);
+  if (a.estado === 'ACTIVO') { await ponerEspera(cfg, 'FALTA', '', a.tienda); return 'espera'; }
+  if (a.estado === 'PENDIENTE' || a.estado === 'CADUCADO') { await ponerEspera(cfg, 'PENDIENTE', '', a.tienda); return 'espera'; }
+  if (a.estado === 'LLENO') { await ponerEspera(cfg, 'LLENO', a.detalle, ''); return 'espera'; }
+  if (a.estado === 'BLOQUEADO') { decir('Este aparato (' + cod + ') está bloqueado en la lista de David. Avisa a David.'); return 'para'; }
+  if (a.estado === 'OTRA') { decir('El código de este aparato (' + cod + ') ya está en la lista de David con otro permiso. Avisa a David: si borra esa fila, este aparato puede pedir el suyo.'); return 'para'; }
+  decir('El servidor no acepta este aparato' + (a.detalle ? ' (' + a.detalle + ')' : '') + '. Avisa a David.');
+  return 'para';
+}
+// David lo aprobo: se baja el paquete en modo lista y el aparato queda preparado, sin ninguna clave. La tienda es la de su fila.
+async function entrarLista(cfg0, a, decir) {
+  const cfg = { url: cfg0.url, tienda: a.tienda || cfg0.tienda, dispositivo: cfg0.dispositivo, modo: 'lista' };
+  const x = await llamar3('bajar', { sello: '', exis: '' }, cfg, null), r = x.r;
+  if (!r) return 'fallo';      // aprobado, pero al bajar el catalogo no contesto: es la red; quien llama lo dice y, en la espera, se pregunta otra vez sola
+  if (!r.ok) {
+    const falta = N.faltaPermiso(r);
+    if (falta === 'PENDIENTE' || falta === 'FALTA') { await ponerEspera(cfg0, falta, '', a.tienda); return 'espera'; }
+    decir('El servidor contestó: ' + r.error + (r.detalle ? ' (' + r.detalle + ')' : '') + '.');
+    return 'para';
+  }
+  await quedarPreparado(cfg, r, { venta: a.venta, gerente: a.gerente });
+  if (a.tienda && a.tienda !== cfg0.tienda) aviso('En la lista de David este aparato es de ' + a.tienda + ': queda preparado para esa tienda.', 7000);
+  return 'dentro';
+}
+
+// ------------------------------------------------------------------------------------- la espera del permiso (al preparar)
+// (W4.0) El aparato pidio su alta y David aun no lo aprueba: se ensena su codigo en grande y se pregunta sola. Lo pedido queda apuntado
+// (meta.esperando): si se cierra la pagina, al abrirla sigue esperando.
+async function ponerEspera(cfg, que, detalle, tiendaLista) {
+  const e = { url: cfg.url, tienda: cfg.tienda, dispositivo: cfg.dispositivo };
+  if (!S.meta.esperando || S.meta.esperando.url !== e.url || S.meta.esperando.tienda !== e.tienda || S.meta.esperando.dispositivo !== e.dispositivo) {
+    try { await DB.metaSet({ esperando: e }); } catch (x) {}
+    S.meta.esperando = e;
+  }
+  if (!S.espera || S.espera.url !== e.url || S.espera.tienda !== e.tienda || S.espera.dispositivo !== e.dispositivo) S.espera = Object.assign({ n: 0 }, e);
+  S.espera.que = que; S.espera.detalle = detalle || ''; S.espera.tiendaLista = tiendaLista || S.espera.tiendaLista || '';
+  pintarEspera('');
+  if (!vistaAbierta('vEspera')) verVista('vEspera');
+  programarEspera();
+}
+function pintarEspera(nota) {
+  const e = S.espera; if (!e) return;
+  $('espCodigo').textContent = e.dispositivo;
+  $('espTexto').textContent = e.que === 'FALTA' ? 'David ya aprobó este aparato, pero falta que le marque Venta o le ponga un Gerente en su lista. Dile este código:' :
+    e.que === 'LLENO' ? 'Hay demasiados aparatos esperando permiso' + (e.detalle ? ' (' + e.detalle + ')' : '') + '. Avisa a David: en cuanto haga sitio, este aparato lo pide solo. Su código:' :
+    'Dile este código a David. Cuando lo apruebe en su lista, esta pantalla entra sola.';
+  $('espDatos').textContent = 'Tienda: ' + (e.tiendaLista || e.tienda) + '. Si no es esa, David la cambia en su lista.' + (nota ? ' ' + nota : '');
+}
+function programarEspera() { clearTimeout(S.esperaT); if (S.espera) S.esperaT = setTimeout(() => preguntarEspera(false), altaCadaMs(S.espera.n)); }
+async function preguntarEspera(aMano) {
+  const e = S.espera;
+  if (!e || S.esperando) return;
+  clearTimeout(S.esperaT);
+  if (document.hidden && !aMano) return;                         // con la pantalla apagada no se pregunta: se pregunta al volver
+  if (!enRed()) { pintarEspera('Sin red: se pregunta cuando vuelva.'); programarEspera(); return; }
+  const av = $('espAviso'), decir = (t, color) => av.appendChild(el('div', { class: 'franja ' + (color || 'roja') }, [el('span', { text: t })]));
+  S.esperando = true; $('espProbar').disabled = true;
+  let que = 'fallo';
+  try {
+    e.n++;
+    const cfg = { url: e.url, tienda: e.tienda, dispositivo: e.dispositivo };
+    let r = null;
+    try { await secretoDelAparato(); r = await llamar('alta', {}, 30000, cfg); } catch (x) { r = null; }
+    if (S.espera !== e) return;                                   // se volvio a 'Preparar' mientras se preguntaba
+    vaciar(av);
+    que = await trasAlta(N.altaDe(r), cfg, decir);
+    if (que === 'fallo') pintarEspera('El servidor no contestó ahora: se pregunta otra vez sola.');
+    else if (que === 'espera') pintarEspera('Preguntado a las ' + N.fechaMx(Date.now()).hora.slice(0, 5) + '.');
+  } catch (x) { que = 'fallo'; }
+  finally { S.esperando = false; $('espProbar').disabled = false; }
+  if (S.espera !== e) return;
+  if (que === 'prueba' || que === 'claves') {      // el servidor ya no va por lista: de vuelta a 'Preparar' (en modo prueba, entra solo)
+    await dejarEspera();
+    if (que === 'prueba') guardarConfig();
+    else { ver($('cfgClaveCaja'), true); $('cfgAviso').appendChild(el('div', { class: 'franja roja' }, [el('span', { text: 'Este servidor pide la clave de la tienda: escríbela.' })])); }
+  } else if (que === 'fallo' || que === 'espera') programarEspera();
+  // 'para': ya se dijo por que; se pregunta otra vez con el boton
+}
+async function dejarEspera() {
+  clearTimeout(S.esperaT);
+  const e = S.espera; S.espera = null; S.meta.esperando = null;
+  try { await DB.metaSet({ esperando: null }); } catch (x) {}
+  if (e) { $('cfgUrl').value = e.url; $('cfgTienda').value = e.tienda; }
+  vaciar($('cfgAviso')); vaciar($('espAviso'));
+  verVista('vConfig');
+}
 function elegirVendedora() {
+  if (!ventaSePuede()) { soloInventario(); return; }      // (W4.0) un aparato solo de inventario no vende
+  ver($('quienGerencia'), !listaAqui() || invSePuede());   // en modo lista, 'Gerencia: inventario' solo si David le puso gerente
   const caja = $('quienLista'); vaciar(caja);
   (S.meta.vendedoras || []).forEach(v => {
     caja.appendChild(el('button', { type: 'button', 'data-v': v[0], onclick: async () => {
@@ -665,25 +945,29 @@ async function iniciar() {
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { S.persistente = !!p; }).catch(() => {});
   $('cfgGuardar').addEventListener('click', guardarConfig);
+  $('espProbar').addEventListener('click', () => preguntarEspera(true));      // (W4.0) la espera del permiso
+  $('espVolver').addEventListener('click', dejarEspera);
   $('caja').addEventListener('input', pintarSug);
   $('caja').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); alTicketPorCodigo($('caja').value); } });
   $('btnEscanear').addEventListener('click', () => escanear(cod => { if (!alTicketPorCodigo(cod)) aviso('No está en el catálogo: ' + cod); }));
   $('camCerrar').addEventListener('click', cerrarCamara);
   $('btnMas').addEventListener('click', abrirMas);
   $('btnCobrar').addEventListener('click', abrirCobrar);
-  $('cabVend').addEventListener('click', () => { if (S.vendedora) fTurno(); else elegirVendedora(); });
+  $('cabVend').addEventListener('click', () => { if (!ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
   $('cabMandar').addEventListener('click', () => { mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (v === 'vHoy' && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !S.cfg.claveG) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy') pintarTodo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (v === 'vHoy' && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy') pintarTodo(); } }));
   $('quienGerencia').addEventListener('click', invEntrar);
   invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
-  window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); invAlVolver(); });
+  window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); invAlVolver(); if (S.espera) preguntarEspera(false); if (S.permiso) pedirPermiso(); });
   window.addEventListener('offline', pintarCabecera);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { pintarTodo(); mandar(); if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { if (S.espera) preguntarEspera(false); if (!S.cfg) return; pintarTodo(); mandar(); if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); if (S.permiso) pedirPermiso(); } });
   setInterval(() => {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
+    if (S.cfg && S.permiso && S.permiso.estado !== 'OTRA' && S.permiso.estado !== 'RARO' && !S.pidiendo && !S.permisoT) pedirPermiso();      // (W4.0) por si la pregunta del permiso se quedo sin programar (lo que no se arregla preguntando, solo con su boton)
+    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
     if (S.cfg && S.diaPintado !== hoy() && !$('vHoy').classList.contains('oculto')) pintarTodo();     // paso la medianoche con la pantalla abierta
   }, MIRAR_CADA_MS);
   setInterval(() => { if (S.cfg && !document.hidden) bajar(); }, BAJAR_CADA_MS);
@@ -692,7 +976,12 @@ async function iniciar() {
     S.grave = 'Esta tablet no deja guardar datos (' + (e && (e.name || e.message)) + '). No vendas aquí: usa la hoja y avisa a gerencia.';
     pintarFranjas(); window.__listo = true; return;
   }
-  if (!S.cfg) { if (window.__extremoLocal) $('cfgUrl').value = 'demo'; verVista('vConfig'); }
+  if (!S.cfg && S.meta.esperando && S.meta.esperando.url && S.meta.esperando.dispositivo) {      // (W4.0) se quedo esperando su permiso
+    await ponerEspera(S.meta.esperando, 'PENDIENTE', '', '');
+    preguntarEspera(true);
+  }
+  else if (!S.cfg) { if (window.__extremoLocal) $('cfgUrl').value = 'demo'; verVista('vConfig'); }
+  else if (!ventaSePuede()) soloInventario();
   else if (!S.vendedora) elegirVendedora();
   else { verVista('vHoy'); pintarTodo(); }
   if (S.cfg) { mandar(); bajar(); invAlVolver(); }
@@ -708,7 +997,11 @@ window.__estado = () => ({
   grave: S.grave || '', versionVieja: S.versionVieja, sw: S.sw, persistente: S.persistente, enLinea: navigator.onLine, vivo: S.meta.vivo || null,
   turno: S.vendedora ? turnoDe(S.vendedora.nombre).estado : '', caja: S.cfg ? cajaHoy() : null, deFuera: S.filas.filter(f => f.deFuera).length,
   reenviadas: S.reenviadas, diaTraido: S.meta.diaTraido || null, todas: S.filas.length,
-  sinClaves: !!S.meta.sinClaves, claveFija: !!(S.cfg && S.cfg.clave === N.SIN_CLAVE)      // (W3.2) el modo prueba
+  sinClaves: !!S.meta.sinClaves, claveFija: !!(S.cfg && S.cfg.clave === N.SIN_CLAVE),     // (W3.2) el modo prueba
+  // (W4.0) el alta: el modo del aparato, lo que la lista dice de el, si pide o espera permiso y si tiene secreto (el secreto, NUNCA)
+  modo: S.cfg ? (S.cfg.modo || '') : '', conClave: !!(S.cfg && S.cfg.clave), lista: S.meta.lista || null, enLista: enLista(), venta: ventaSePuede(), inventario: invSePuede(),
+  permiso: S.permiso ? S.permiso.estado : '', espera: S.espera ? { codigo: S.espera.dispositivo, que: S.espera.que, n: S.espera.n } : null, conSecreto: N.secretoValido(_secreto),
+  tiendaLista: S.tiendaLista || ''
 });
 window.__filas = () => S.filas.filter(f => !f.deFuera).map(f => Object.assign({}, f));       // las de esta tablet
 window.__filasTodas = () => S.filas.map(f => Object.assign({}, f));                          // y con las traidas de la otra

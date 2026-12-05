@@ -21,7 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function (M) {
   'use strict';
 
-  var VERSION = 'w3.1';
+  var VERSION = 'w4.0';
   var T = M.TIPO;
   var ENC = ['id', 'recibida', 'tienda', 'dispositivo', 'version', 'vendedora', 'dia', 'hora', 'reloj', 'clase', 'tipo',
              'ticket', 'nticket', 'linea', 'codigo', 'prenda', 'cantidad', 'precio', 'descuento', 'monto', 'pago', 'folio',
@@ -48,8 +48,83 @@
     if (!r || typeof r !== 'object') return null;
     if (r.sinClaves === true) return true;
     if (r.ok === true || r.error === 'clave' || r.error === 'claveG') return false;
+    /* (W4.0) los rechazos que solo da la puerta de la LISTA de aparatos: ese servidor esta en modo lista, no en modo prueba */
+    if (r.error === 'pendiente' || LISTA_PARAN.indexOf(r.error) >= 0) return false;
+    if (r.error === 'aparato' && (r.detalle === 'sin alta' || r.detalle === 'secreto' || r.detalle === 'caducado')) return false;
     return null;
   }
+  /* (W4.0, 05/12; contrato del ALTA POR APROBACION v1, 04/12; el v5 del extremo) EL ALTA DEL APARATO. El aparato pide permiso con su
+     codigo (el 'dispositivo' de siempre) y un SECRETO que crea el mismo una vez, al azar: 32 bytes en base64url, 43 letras de
+     A-Z, a-z, 0-9, guion y guion bajo. Se guarda en el aparato, no se ensena nunca y va en el cuerpo de cada llamada. */
+  var SECRETO_RE = /^[A-Za-z0-9_-]{43}$/;
+  var B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  function secretoValido(s) { return typeof s === 'string' && SECRETO_RE.test(s); }
+  /* bytes: 32 numeros enteros de 0 a 255 (los da el navegador: crypto.getRandomValues). '' si no son 32 bytes de verdad. */
+  function secretoNuevo(bytes) {
+    var out = '', i, n;
+    if (!bytes || bytes.length !== 32) return '';
+    for (i = 0; i < 32; i++) { n = bytes[i]; if (typeof n !== 'number' || !(n >= 0 && n <= 255) || Math.floor(n) !== n) return ''; }
+    for (i = 0; i < 30; i += 3) {
+      n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+      out += B64URL.charAt((n >> 18) & 63) + B64URL.charAt((n >> 12) & 63) + B64URL.charAt((n >> 6) & 63) + B64URL.charAt(n & 63);
+    }
+    n = (bytes[30] << 16) | (bytes[31] << 8);   /* los dos ultimos bytes: tres letras, sin relleno */
+    return out + B64URL.charAt((n >> 18) & 63) + B64URL.charAt((n >> 12) & 63) + B64URL.charAt((n >> 6) & 63);
+  }
+  /* LO QUE DICE LA RESPUESTA DE 'alta': { modo, estado, tienda, venta, gerente, detalle, error }
+     modo 'prueba': un servidor de pruebas sin claves (ok y sinClaves): se entra como en la W3.2.
+     modo 'lista': el alta por aprobacion. estado: 'ACTIVO' (entra), 'PENDIENTE' (espera a que David lo apruebe), 'BLOQUEADO',
+       'CADUCADO', 'OTRA' (ese codigo ya tiene otra alta: otro secreto), 'LLENO' (demasiadas solicitudes: 'altas') y 'RARO' (otro
+       rechazo por el aparato, con su detalle). tienda, venta y gerente: los de su fila (solo con su secreto).
+     modo 'claves': este servidor pide las claves de antes ('modo') o todavia no conoce el alta ('op').
+     modo 'fallo': no contesto o no se entiende (error: lo que dijo). */
+  var ALTA_ESTADOS = ['ACTIVO', 'PENDIENTE', 'BLOQUEADO', 'CADUCADO'];
+  function altaDe(r) {
+    var out = { modo: 'fallo', estado: '', tienda: '', venta: true, gerente: '', detalle: '', error: '' };
+    if (!r || typeof r !== 'object') { out.error = 'sin respuesta'; return out; }
+    out.detalle = txt(r.detalle);
+    if (r.ok === true) {
+      if (r.sinClaves === true) { out.modo = 'prueba'; out.estado = 'ACTIVO'; return out; }
+      var e = txt(r.estado).trim().toUpperCase();
+      if (ALTA_ESTADOS.indexOf(e) < 0) { out.error = 'estado ' + (e || 'vacio'); return out; }
+      out.modo = 'lista'; out.estado = e; out.tienda = txt(r.tienda).trim(); out.venta = r.venta !== false; out.gerente = txt(r.gerente).trim();
+      return out;
+    }
+    var err = txt(r.error) || 'rechazo';
+    if (err === 'modo' || err === 'op') { out.modo = 'claves'; return out; }
+    if (err === 'altas') { out.modo = 'lista'; out.estado = 'LLENO'; return out; }
+    if (err === 'aparato') {
+      out.modo = 'lista';
+      out.estado = out.detalle.indexOf('otra alta') >= 0 ? 'OTRA' : out.detalle === 'bloqueado' ? 'BLOQUEADO' : out.detalle === 'caducado' ? 'CADUCADO' : 'RARO';
+      return out;
+    }
+    out.error = err;
+    return out;
+  }
+  /* LO QUE 'bajar' DICE DEL APARATO EN MODO LISTA (tambien cuando contesta 'igual'): null si la respuesta no es de modo lista;
+     si lo es, { venta: puede vender, gerente: la etiqueta de su gerente o '' }. */
+  function listaDe(r) {
+    if (!r || typeof r !== 'object' || r.ok !== true || r.lista !== true) return null;
+    return { venta: r.venta !== false, gerente: txt(r.gerente).trim() };
+  }
+  /* UNA RESPUESTA QUE DICE QUE AL APARATO LE FALTA EL PERMISO DE LA LISTA (cualquier llamada, en modo lista): '' (no es eso), 'PIDE' (no
+     esta en la lista, o su permiso caduco: hay que pedir el alta), 'PENDIENTE' (David aun no lo aprueba) o 'FALTA' (aprobado, pero sin
+     Venta ni Gerente). Un 'aparato' bloqueado o con otro secreto NO es esto: eso no se arregla pidiendo. */
+  function faltaPermiso(r) {
+    if (!r || typeof r !== 'object' || r.ok === true) return '';
+    var d = txt(r.detalle);
+    if (r.error === 'pendiente') return d.indexOf('falta') >= 0 ? 'FALTA' : 'PENDIENTE';
+    if (r.error === 'aparato' && (d === 'sin alta' || d === 'caducado')) return 'PIDE';
+    return '';
+  }
+  /* la 'clave' con la que quedan atados los movimientos de inventario de un aparato en modo lista: no hay clave de gerencia,
+     es el gerente que David le puso (con otro gerente, lo de antes ni se manda ni se pregunta, como con otra clave) */
+  function claveDeLista(gerente) { var g = txt(gerente).trim(); return g ? 'L|' + g : ''; }
+  /* ERRORES DEL MODO LISTA que dicen que el servidor NO escribio nada y que no se arreglan reintentando sin que alguien haga algo:
+     'tienda' (el aparato esta dado de alta en otra tienda), 'soloInventario' (no tiene permiso de venta), 'sinGerente' (no tiene
+     gerente o no esta activa), 'altas'. 'pendiente' (David aun no lo aprobo, o lo puso otra vez en espera) tampoco escribe nada,
+     pero SI se reintenta sola: en cuanto David lo aprueba, lo guardado sale. */
+  var LISTA_PARAN = ['tienda', 'soloInventario', 'sinGerente', 'altas'];
   var SIN_PROVEEDOR = 'no se sabe';   /* lo que va tras 'proveedor: ' en las notas de una venta sin codigo cuando no se eligio ninguno */
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function num(x) {   /* lo tecleado -> numero, o NaN */
@@ -697,7 +772,8 @@
     if (!r || typeof r !== 'object') { out.error = 'sin respuesta'; out.sinNoticia = ids.slice(); return out; }
     if (!r.ok) {
       out.error = txt(r.error) || 'rechazo'; out.sinNoticia = ids.slice();
-      out.parar = out.error === 'clave' || out.error === 'aparato' || out.error === 'cuerpo' || out.error === 'op' || out.error === 'forma';
+      out.parar = out.error === 'clave' || out.error === 'aparato' || out.error === 'cuerpo' || out.error === 'op' || out.error === 'forma' ||
+                  LISTA_PARAN.indexOf(out.error) >= 0;   /* (W4.0) */
       return out;
     }
     var visto = Object.create(null), mias = Object.create(null);   /* (W4.2) sin herencia: por id */
@@ -1075,7 +1151,8 @@
   }
   function invEsDe(m, kg) { return !!m && (!m.kg || m.kg === txt(kg)); }
   /* SE SABE QUE EL SERVIDOR NO LO ESCRIBIO? Estas respuestas salen antes de escribir nada: */
-  var INV_NO_ESCRITO = ['op', 'claveG', 'clave', 'aparato', 'cuerpo', 'version', 'forma', 'zona', 'lleno'];
+  var INV_NO_ESCRITO = ['op', 'claveG', 'clave', 'aparato', 'cuerpo', 'version', 'forma', 'zona', 'lleno',
+                        'pendiente', 'tienda', 'soloInventario', 'sinGerente', 'altas'];   /* (W4.0) el modo lista mira su lista antes de abrir nada */
   /* dudoso: alguna vez se intento mandar y no se supo que paso (sin respuesta, 'ocupado' o algo que no se entiende): puede
      estar escrito. Queda marcado para siempre. Uno de la version anterior (sin la marca) se juzga por su ultimo error. */
   function invDudoso(m) { return m.dudoso === true || (m.dudoso === undefined && !!m.error && INV_NO_ESCRITO.indexOf(m.error) < 0); }
@@ -1154,7 +1231,8 @@
       /* (W4) 'aclara': un rechazo por la FORMA dice que ese cuerpo no vale, y es el mismo de los intentos de antes: si habia duda de si
          alguno llego a escribirse, ya no la hay (no se escribio) y se puede devolver a la lista. Por la zona no: pudo desactivarse despues. */
       if (e === 'forma' || e === 'zona') return { estado: 'rechazada', error: e, parar: false, detalle: txt(r.detalle), dudoso: false, aclara: e === 'forma' };
-      return { estado: 'pendiente', error: e, parar: e === 'op' || e === 'claveG' || e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'lleno', detalle: txt(r.detalle), dudoso: !seguro };
+      return { estado: 'pendiente', error: e, parar: e === 'op' || e === 'claveG' || e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'lleno' || LISTA_PARAN.indexOf(e) >= 0,   /* (W4.0) */
+               detalle: txt(r.detalle), dudoso: !seguro };
     }
     if (txt(r.recibido) !== m.id) return { estado: 'pendiente', error: 'respuesta incompleta', parar: false, detalle: '', dudoso: true };
     return { estado: 'enviada', error: '', parar: false, detalle: '', dudoso: false };
@@ -1298,6 +1376,7 @@
 
   return {
     VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA, SIN_CLAVE: SIN_CLAVE, claveOSin: claveOSin, sinClavesDe: sinClavesDe,
+    secretoValido: secretoValido, secretoNuevo: secretoNuevo, altaDe: altaDe, listaDe: listaDe, faltaPermiso: faltaPermiso, claveDeLista: claveDeLista, LISTA_PARAN: LISTA_PARAN,
     fechaMx: fechaMx, reloj: reloj, desfaseMin: desfaseMin, nuevoDispositivo: nuevoDispositivo, azar4: azar4, idOperacion: idOperacion,
     venta: venta, apartado: apartado, abono: abono, entrega: entrega, cambio: cambio, devolucion: devolucion, mover: mover,
     efectivo: efectivo, turno: turno, pasosDeTurno: pasosDeTurno, estadoTurno: estadoTurno, caja: caja, anula: anula,
