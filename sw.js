@@ -1,8 +1,9 @@
 // sw.js - guarda la pantalla en la tablet para que abra sin red.
 // El extremo (otra direccion) NO pasa por aqui: las filas y el catalogo van directo.
 'use strict';
-const VERSION = 'w4-1-3bec5253';
-const CACHE = 'davan-venta-' + VERSION;
+const VERSION = 'w4-4-47b4c6a4';
+const PREFIJO = 'davan-venta-';      // (W4b) el sitio de la tienda lleva otro (lo cambia tools/sitio.js): cada sitio borra SOLO sus caches viejas
+const CACHE = PREFIJO + VERSION;
 const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './modelo.js', './nucleo.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
 
 self.addEventListener('install', e => {
@@ -13,7 +14,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k.startsWith('davan-venta-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIJO) && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

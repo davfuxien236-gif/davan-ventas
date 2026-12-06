@@ -157,7 +157,7 @@ const invPl = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
 function pintarInv() {
   const I = invDatos(), R = N.invResumen(I.borrador, S.cat), ul = $('invLista');
   $('invQuien').textContent = invGerente() ? 'Gerente: ' + invGerente() : '';
-  ver($('invSalir'), !listaAqui());      // (W4.0) en modo lista no hay clave que quitar
+  ver($('invSalir'), !listaAqui() && !!(S.cfg && S.cfg.claveG && S.cfg.claveG !== N.SIN_CLAVE));      // (W4.0) en modo lista no hay clave que quitar; (W4.2) ni en modo prueba, que entra con el texto fijo
   if (I.rec) { pintarRec(); pintarInvMovs(); pintarInvFranjas(); return; }      // (W4)
   ver($('recCab'), false); ver($('recTodo'), false); ver($('recEmpezar'), true); ver($('invVaciar'), true);
   $('invRegistrar').textContent = 'Registrar…'; $('invTituloLista').textContent = 'La lista';
@@ -271,7 +271,7 @@ function recElegirHoja(fallo) {
   hoja('Recibir un traspaso', [
     fallo ? el('div', { class: 'franja ambar', id: 'recFallo' }, [el('span', { text: 'No pude bajar ahora lo que está en camino (' + fallo + ').' + (C ? ' Esta es la última lista que bajó este aparato.' : '') })]) : null,
     ops.length ? el('ul', { class: 'elegir', id: 'recOps' }, items) : el('p', { id: 'recNada', text: C ? 'No hay ningún traspaso en camino para esta clave de gerencia.' : 'Todavía no se ha podido bajar lo que está en camino.' }),
-    C ? el('p', { class: 'pie', id: 'recAl', text: 'Lo que está en camino' + (C.al ? ', al ' + recAl(C.al) : '') + '. Sale lo que llega a las sucursales en las que recibes; primero, lo que llega a esta tienda.' }) : null,
+    C ? el('p', { class: 'pie', id: 'recAl', text: 'Lo que está en camino' + (C.al ? ' (último cambio: ' + recAl(C.al) + ')' : '') + '. Sale lo que llega a las sucursales en las que recibes; primero, lo que llega a esta tienda.' }) : null,
     el('div', { class: 'acciones' }, [el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja })])]);
 }
 async function recElegir(o, quedan) {
@@ -483,7 +483,7 @@ function invPorQue(e) {
   return e === 'op' ? 'el servidor todavía no recibe inventario' : e === 'claveG' ? 'la clave de gerencia no vale' : e === 'clave' ? 'la clave de la tienda no vale' :
     e === 'aparato' ? 'gerencia tiene bloqueado este aparato' : e === 'pendiente' ? 'este aparato espera el permiso de David' :
     e === 'sinGerente' ? 'este aparato no tiene gerente en la lista de David (o esa gerente no está activa)' : e === 'tienda' ? 'en la lista de David este aparato está en otra tienda' :
-    e === 'altas' ? 'hay demasiados aparatos esperando permiso' : e === 'lleno' ? 'la hoja de captura de este gerente no tiene filas libres' : e === 'sin red' ? 'no hay red' : e === 'sin respuesta' ? 'el servidor no contestó' : e;
+    e === 'altas' ? 'hay demasiados aparatos esperando permiso' : e === 'mundo' ? 'ese servidor no es el de esta pantalla' : e === 'lleno' ? 'la hoja de captura de este gerente no tiene filas libres' : e === 'sin red' ? 'no hay red' : e === 'sin respuesta' ? 'el servidor no contestó' : e;
 }
 function invVer(id) {
   const m = invDatos().movs.filter(x => x.id === id)[0];
@@ -550,7 +550,8 @@ function pintarInvFranjas() {
     adoptables ? el('button', { type: 'button', id: 'invSonMios', text: 'Son míos', onclick: invSonMios }) : null);
   if (!pend) return;
   const guardado = 'Lo registrado sigue guardado en este aparato (' + pend + ' por mandar)';
-  if (e === 'op') franja('ambar', 'El servidor todavía no recibe inventario. ' + guardado + ' y se manda cuando esté listo.', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
+  if (S.mundoMalo) franja('roja', textoMundo(S.mundoMalo) + ' No se manda nada. ' + guardado + '. Avisa a David.', el('button', { type: 'button', id: 'invMundoYa', text: 'Probar otra vez', onclick: () => bajar(true) }));      // (W4.4)
+  else if (e === 'op') franja('ambar', 'El servidor todavía no recibe inventario. ' + guardado + ' y se manda cuando esté listo.', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
   else if (e === 'claveG') franja('roja', 'La clave de gerencia no vale. ' + guardado + '.', el('button', { type: 'button', text: 'Escribir la clave', onclick: invPedirClave }));
   else if (e === 'lleno') franja('roja', 'La hoja de captura de este gerente no tiene filas libres para esto. ' + guardado + '. Cuando gerencia haga sitio en esa hoja, toca «Probar otra vez».', el('button', { type: 'button', text: 'Probar otra vez', onclick: () => invMandar(true) }));
   else if (S.permiso) franja('ambar', 'Este aparato espera su permiso en la lista de David (código ' + S.cfg.dispositivo + '). ' + guardado + ' y se manda solo cuando lo apruebe.');      // (W4.0)
@@ -561,7 +562,7 @@ function pintarInvFranjas() {
 
 // ------------------------------------------------------------------------------------- mandar y preguntar despues
 async function invMandar(aMano) {
-  if (S.invEnviando || !S.cfg || !invCred()) return;
+  if (S.invEnviando || !S.cfg || !invCred() || S.mundoMalo) return;      // (W4.4) a un servidor que no es el de este sitio no se le manda nada
   if (S.invParado && !aMano) return;
   S.invEnviando = true; clearTimeout(S.invReintento);
   const I = invDatos();
@@ -600,6 +601,7 @@ async function invMandar(aMano) {
 async function invConsultar() {
   clearTimeout(S.invConsulta);
   if (!S.cfg || !invCred() || S.permiso) return;      // (W4.0) esperando el permiso no se pregunta: al llegar, se vuelve a empezar
+  if (S.mundoMalo) return;      // (W4.4) ni a un servidor que no es el de este sitio: cuando conteste el que toca, se vuelve a empezar
   // (W3.5b) se pregunta por lo que esta en la cola y por lo que quedo por revisar (puede arreglarse en la hoja de captura); primero, la cola
   const I = invDatos(), cola = N.invPorPreguntar(I.movs, invK(), Date.now());
   if (!cola.length) return;

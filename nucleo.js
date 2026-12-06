@@ -21,7 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function (M) {
   'use strict';
 
-  var VERSION = 'w4.1';
+  var VERSION = 'w4.4';
   var T = M.TIPO;
   var ENC = ['id', 'recibida', 'tienda', 'dispositivo', 'version', 'vendedora', 'dia', 'hora', 'reloj', 'clase', 'tipo',
              'ticket', 'nticket', 'linea', 'codigo', 'prenda', 'cantidad', 'precio', 'descuento', 'monto', 'pago', 'folio',
@@ -52,6 +52,24 @@
     if (r.error === 'pendiente' || LISTA_PARAN.indexOf(r.error) >= 0) return false;
     if (r.error === 'aparato' && (r.detalle === 'sin alta' || r.detalle === 'secreto' || r.detalle === 'caducado')) return false;
     return null;
+  }
+  /* (W4.4, 05/12; contrato del alta v1.3) EL MUNDO DEL SERVIDOR. Cada respuesta del extremo dice de que mundo es: mundo: 'SANDBOX' o
+     'PRODUCCION' (un extremo de antes no lo dice). Hay dos sitios de esta pantalla: el de PRUEBAS y el de TIENDA (el de verdad).
+     El de pruebas no trabaja con el servidor de las tiendas. El de tienda solo trabaja con el: nunca con uno en modo prueba (sin
+     seguridad), ni con el de pruebas, ni con uno que no diga que es el de las tiendas.
+     mundoMalo(deTienda, r): '' si esa respuesta vale para ese sitio (o no es una respuesta: no dice nada); si no, lo que no casa:
+     'PRODUCCION' (sitio de pruebas, servidor de las tiendas), 'PRUEBA' (sitio de tienda, servidor en modo prueba), 'SANDBOX' (sitio
+     de tienda, servidor de pruebas) o 'SIN' (sitio de tienda, servidor que no dice su mundo). */
+  function mundoDe(r) {
+    var v = (r && typeof r === 'object') ? propio(r, 'mundo') : '', m = typeof v === 'string' ? v.trim().toUpperCase() : '';   /* solo un texto */
+    return (m === 'PRODUCCION' || m === 'SANDBOX') ? m : '';
+  }
+  function mundoMalo(deTienda, r) {
+    if (!r || typeof r !== 'object') return '';
+    var m = mundoDe(r);
+    if (!deTienda) return m === 'PRODUCCION' ? 'PRODUCCION' : '';
+    if (r.sinClaves === true) return 'PRUEBA';
+    return m === 'PRODUCCION' ? '' : (m === 'SANDBOX' ? 'SANDBOX' : 'SIN');
   }
   /* (W4.0, 05/12; contrato del ALTA POR APROBACION v1, 04/12; el v5 del extremo) EL ALTA DEL APARATO. El aparato pide permiso con su
      codigo (el 'dispositivo' de siempre) y un SECRETO que crea el mismo una vez, al azar: 32 bytes en base64url, 43 letras de
@@ -775,6 +793,7 @@
       out.error = txt(r.error) || 'rechazo'; out.sinNoticia = ids.slice();
       out.parar = out.error === 'clave' || out.error === 'aparato' || out.error === 'cuerpo' || out.error === 'op' || out.error === 'forma' ||
                   LISTA_PARAN.indexOf(out.error) >= 0;   /* (W4.0) */
+      if (out.error === 'mundo') out.parar = true;   /* (W4.4) lo contesto un servidor que no es el de este sitio: no se reintenta solo */
       return out;
     }
     var visto = Object.create(null), mias = Object.create(null);   /* (W4.2) sin herencia: por id */
@@ -1232,6 +1251,8 @@
       /* (W4) 'aclara': un rechazo por la FORMA dice que ese cuerpo no vale, y es el mismo de los intentos de antes: si habia duda de si
          alguno llego a escribirse, ya no la hay (no se escribio) y se puede devolver a la lista. Por la zona no: pudo desactivarse despues. */
       if (e === 'forma' || e === 'zona') return { estado: 'rechazada', error: e, parar: false, detalle: txt(r.detalle), dudoso: false, aclara: e === 'forma' };
+      /* (W4.4) 'mundo': lo contesto un servidor que no es el de este sitio. En el SUYO no hay nada escrito (no deja duda) y no se reintenta solo */
+      if (e === 'mundo') return { estado: 'pendiente', error: e, parar: true, detalle: txt(r.detalle), dudoso: false };
       return { estado: 'pendiente', error: e, parar: e === 'op' || e === 'claveG' || e === 'clave' || e === 'aparato' || e === 'cuerpo' || e === 'lleno' || LISTA_PARAN.indexOf(e) >= 0,   /* (W4.0) */
                detalle: txt(r.detalle), dudoso: !seguro };
     }
@@ -1376,7 +1397,7 @@
   var EXIS_VIEJO_MS = 30 * 60000;
 
   return {
-    VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA, SIN_CLAVE: SIN_CLAVE, claveOSin: claveOSin, sinClavesDe: sinClavesDe,
+    VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA, SIN_CLAVE: SIN_CLAVE, claveOSin: claveOSin, sinClavesDe: sinClavesDe, mundoDe: mundoDe, mundoMalo: mundoMalo,
     secretoValido: secretoValido, secretoNuevo: secretoNuevo, altaDe: altaDe, listaDe: listaDe, faltaPermiso: faltaPermiso, claveDeLista: claveDeLista, LISTA_PARAN: LISTA_PARAN,
     fechaMx: fechaMx, reloj: reloj, desfaseMin: desfaseMin, nuevoDispositivo: nuevoDispositivo, azar4: azar4, idOperacion: idOperacion,
     venta: venta, apartado: apartado, abono: abono, entrega: entrega, cambio: cambio, devolucion: devolucion, mover: mover,

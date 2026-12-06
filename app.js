@@ -5,6 +5,9 @@
 const $ = id => document.getElementById(id);
 const M = window.Modelo, N = window.Nucleo;
 const BAJAR_CADA_MS = 15 * 60000, MIRAR_CADA_MS = 60000, DIAS_EN_MEMORIA = 45;
+// (W4b) EL PERFIL DEL SITIO. Esta linea la cambia tools/sitio.js al armar el sitio de la TIENDA (W2_PERFIL=tienda): alli no hay letrero y la
+// direccion del servidor es FIJA. Aqui, en el de pruebas: el letrero se ensena siempre y la direccion se escribe al preparar el aparato.
+const PERFIL = { letrero: 'PRUEBAS', servidor: '' };
 const S = {
   cfg: null, meta: {}, cat: new Map(), arts: [], p6: {}, filas: [], vendedora: null,
   ticket: [], fijo: null,                         // el ticket en curso y, si se anade a uno de hoy, cual
@@ -83,14 +86,46 @@ async function llamar(op, cuerpo, ms, cfg) {
   // (W4.0) el secreto va en el CUERPO (nunca en la direccion) y solo cuando hace falta: al pedir el alta y en modo lista
   const sec = (op === 'alta' || c.modo === 'lista') && _secreto ? _secreto : undefined;
   const body = JSON.stringify(Object.assign({ op, tienda: c.tienda, clave: op === 'alta' ? undefined : c.clave, dispositivo: c.dispositivo, version: N.VERSION, secreto: sec }, cuerpo || {}));   // el 'alta' no lleva ninguna clave
-  if (window.__extremoLocal) { await new Promise(r => setTimeout(r, 120)); return JSON.parse(JSON.stringify(window.__extremoLocal.procesar(body))); }
+  const enMarcha = !!S.cfg && c === S.cfg;      // (W4.4) la llamada es del aparato ya preparado (no la de quien todavia se esta preparando)
+  if (window.__extremoLocal) { await new Promise(r => setTimeout(r, 120)); return mundoVisto(JSON.parse(JSON.stringify(window.__extremoLocal.procesar(body))), enMarcha); }
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || esperaSubir());
   try {
     const resp = await fetch(c.url, { method: 'POST', redirect: 'follow', signal: ctl.signal,
                                       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    return await resp.json();
+    return mundoVisto(await resp.json(), enMarcha);
   } finally { clearTimeout(t); }
+}
+// (W4.4; contrato del alta v1.3) EL MUNDO DEL SERVIDOR. Este sitio solo trabaja con el servidor de su mundo: el de PRUEBAS, nunca con el de
+// las tiendas; el de TIENDA, solo con el de las tiendas (nunca con uno en modo prueba). Una respuesta del otro mundo NO SE USA: se cambia
+// aqui por un rechazo 'mundo' (nada de lo que traia entra en el aparato: ni catalogo, ni permisos, ni 'recibido'). Mientras el servidor no
+// sea el que toca (S.mundoMalo), el aparato no le manda ni le pregunta nada: lo vendido y lo registrado se quedan guardados. Solo se mira
+// otra vez al bajar el catalogo (cada 15 minutos, al volver a la pantalla o con 'Probar otra vez'); cuando contesta el que toca, todo sigue solo.
+// S.mundoMalo se guarda en el aparato (meta.mundoMalo): al abrir la pagina otra vez sigue sin mandar nada hasta que conteste el que toca.
+function mundoVisto(r, enMarcha) {
+  const malo = N.mundoMalo(!!PERFIL.servidor, r);
+  if (enMarcha && r && typeof r === 'object' && malo !== (S.mundoMalo || '')) {
+    S.mundoMalo = malo; S.meta.mundoMalo = malo;
+    DB.metaSet({ mundoMalo: malo }).catch(() => {});      // se guarda: al abrir otra vez, el aparato no le manda nada hasta que conteste el que toca
+    setTimeout(alCambiarElMundo, 0);
+  }
+  return malo ? { ok: false, error: 'mundo', detalle: malo } : r;
+}
+function alCambiarElMundo() {
+  if (!S.cfg) return;
+  if (!S.mundoMalo) {      // contesta otra vez el servidor que toca: lo que se paro por eso sigue solo
+    if (S.error === 'mundo') { S.error = ''; S.parado = false; }
+    if (S.invError === 'mundo') { S.invError = ''; S.invParado = false; }
+    mandar(); invAlVolver();
+  }
+  pintarFranjas(); if (vistaAbierta('vInv')) pintarInv();
+}
+// lo que se le dice a quien esta delante (d: lo que no casa; lo da N.mundoMalo)
+function textoMundo(d) {
+  if (!PERFIL.servidor) return 'Esta es la pantalla de PRUEBAS y la dirección del servidor que tiene es la de las tiendas: aquí no se usa.';
+  return d === 'PRUEBA' ? 'El servidor de esta pantalla está en modo prueba, sin seguridad: la pantalla de tienda no trabaja así.'
+    : d === 'SANDBOX' ? 'El servidor de esta pantalla es el de pruebas, no el de las tiendas.'
+    : 'El servidor de esta pantalla no dice que es el de las tiendas.';
 }
 // por que fallo una llamada, en corto, para que gerencia sepa que paso sin tener la tablet delante: lo que dijo el
 // navegador, cual es y si el service worker ya manda en la pagina
@@ -194,7 +229,7 @@ function alFaltarPermiso(r) {
 function programarPermiso() { clearTimeout(S.permisoT); S.permisoT = setTimeout(() => { S.permisoT = null; pedirPermiso(); }, altaCadaMs(S.permisoN)); }
 async function pedirPermiso(aMano) {
   clearTimeout(S.permisoT); S.permisoT = null;
-  if (S.pidiendo || !S.cfg || !S.permiso) return;
+  if (S.pidiendo || !S.cfg || !S.permiso || S.mundoMalo) return;      // (W4.4) a un servidor que no es el de este sitio no se le pide nada
   if (document.hidden && !aMano) return;                         // con la pantalla apagada no se pregunta: se pregunta al volver
   if (!enRed()) { programarPermiso(); return; }
   S.pidiendo = true;
@@ -254,7 +289,7 @@ function textoPermiso(pm, pend) {
 // 'subir' solo cuando hay filas por mandar; la tanda, de 50; lo repetido cuenta como mandado; con 'clave' o 'aparato'
 // deja de reintentar sola hasta que alguien haga algo.
 async function mandar(aMano) {
-  if (S.enviando || !S.cfg) return;
+  if (S.enviando || !S.cfg || S.mundoMalo) return;      // (W4.4) a un servidor que no es el de este sitio no se le manda nada
   if (S.parado && !aMano) return;
   S.enviando = true; clearTimeout(S.reintento);
   try {
@@ -347,7 +382,7 @@ async function bajar(aMano, ms) {
       if (r.error === 'tienda' && r.tienda) S.tiendaLista = String(r.tienda).slice(0, 40);
       if (r.error === 'aparato') S.aparatoDetalle = String(r.detalle || '');
       if (r.error === 'version') { S.versionVieja = true; renovarPantalla(); }
-      if (aMano) aviso(espera ? 'Este aparato espera su permiso: se queda el catálogo que hay' : 'El servidor contestó: ' + r.error);
+      if (aMano) aviso(espera ? 'Este aparato espera su permiso: se queda el catálogo que hay' : r.error === 'mundo' ? 'Ese servidor no es el de esta pantalla: se queda el catálogo que hay' : 'El servidor contestó: ' + r.error);      // (W4.4)
       return;
     }
     S.versionVieja = false;
@@ -464,7 +499,9 @@ function pintarFranjas() {
   if (S.meta.sinClaves) franja('ambar', 'MODO PRUEBA: este servidor no pide claves. Es solo para probar.');      // (W3.2)
   const pend = S.filas.filter(f => f.estado === 'pendiente').length, mal = S.filas.filter(f => f.estado === 'rechazada');
   const probar = () => el('button', { type: 'button', text: 'Probar otra vez', onclick: () => { mandar(true); bajar(true); } });
-  if (S.permiso) {      // (W4.0) el aparato pide o espera su permiso en la lista de David
+  if (S.mundoMalo) franja('roja', textoMundo(S.mundoMalo) + ' No se manda nada: lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.',      // (W4.4)
+    el('button', { type: 'button', id: 'mundoYa', text: 'Probar otra vez', onclick: () => bajar(true) }));
+  else if (S.permiso) {      // (W4.0) el aparato pide o espera su permiso en la lista de David
     const tp = textoPermiso(S.permiso, pend);
     franja(tp[0], tp[1], el('button', { type: 'button', id: 'permisoYa', text: 'Preguntar ahora', onclick: () => pedirPermiso(true) }));
   }
@@ -741,6 +778,7 @@ async function cargar() {
   delete S.meta.secreto;
   S.cfg = S.meta.cfg || null;
   if (!S.cfg) return;
+  S.mundoMalo = S.meta.mundoMalo || '';      // (W4.4) lo ultimo que se supo del servidor: si no era el de este sitio, no se le manda nada hasta que conteste el que toca
   ponerCatalogo(await DB.catalogoTodo());
   // en memoria: lo de los ultimos 45 dias, lo que este por mandar y, sean de cuando sean, las filas de apartados
   const rec = await DB.filasDesde(diaMenos(hoy(), DIAS_EN_MEMORIA)), pend = await DB.filasPorEstado('pendiente'), aps = await DB.filasConFolio(), por = Object.create(null);   /* (W4.2) sin herencia: por id */
@@ -773,7 +811,7 @@ async function guardarConfig() {
   try {
     const disp = (await DB.metaGet('dispositivo')) || N.nuevoDispositivo(Math.random);
     let escrita = $('cfgClave').value.trim();      // (W3.2) vacia: se prueba sin clave; solo entra si el servidor esta en modo prueba
-    const cfg = { url: direccionLimpia($('cfgUrl').value), tienda: $('cfgTienda').value, clave: N.claveOSin(escrita), dispositivo: disp };
+    const cfg = { url: PERFIL.servidor || direccionLimpia($('cfgUrl').value), tienda: $('cfgTienda').value, clave: N.claveOSin(escrita), dispositivo: disp };
     const noContesto = fallo => {
       decir('El servidor no contestó. Mira la dirección y la red, y prueba otra vez. Si las dos están bien, recarga la página y vuelve a intentarlo.');
       if (fallo) av.appendChild(el('div', { class: 'franja ambar', id: 'cfgDetalle' }, [el('span', { text: 'Para gerencia: ' + fallo + ' · a ' + sitioDe(cfg.url) })]));
@@ -801,7 +839,8 @@ async function guardarConfig() {
         continue;
       }
       if (r.error === 'clave' && !escrita) ver($('cfgClaveCaja'), true);
-      decir(r.error === 'clave' ? (escrita ? 'La clave o la tienda no valen.' : 'Este servidor pide la clave de la tienda: escríbela.') : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' : 'El servidor contestó: ' + r.error + '.');
+      decir(r.error === 'clave' ? (escrita ? 'La clave o la tienda no valen.' : 'Este servidor pide la clave de la tienda: escríbela.') : r.error === 'aparato' ? 'Gerencia tiene bloqueada esta tablet.' :
+        r.error === 'mundo' ? textoMundo(r.detalle) + (PERFIL.servidor ? ' Avisa a David.' : ' Mira la dirección.') : 'El servidor contestó: ' + r.error + '.');      // (W4.4)
       return;
     }
   } catch (e) { decir('No se pudo preparar (' + (e && (e.name || e.message)) + ').'); }
@@ -828,6 +867,7 @@ async function trasAlta(a, cfg, decir) {
   if (a.modo === 'fallo') {
     if (a.error === 'sin respuesta') return 'fallo';
     if (a.error === 'version') { decir('Esta pantalla es de una versión anterior a la que pide el servidor: recarga la página con red.'); renovarPantalla(); return 'para'; }
+    if (a.error === 'mundo') { decir(textoMundo(a.detalle) + (PERFIL.servidor ? ' Avisa a David.' : ' Mira la dirección.')); return 'para'; }      // (W4.4) nada queda guardado: este aparato no se prepara con ese servidor
     decir('El servidor contestó: ' + a.error + (a.detalle ? ' (' + a.detalle + ')' : '') + '.');
     return 'para';
   }
@@ -940,6 +980,19 @@ function aplicarVersionNueva() {
   try { if (sessionStorage.getItem('recargada') === '1') return; sessionStorage.setItem('recargada', '1'); } catch (e) {}
   location.reload();
 }
+// (W4b) el letrero del sitio (la franja de arriba del todo, con la cabecera pegada debajo) y, con la direccion fija, sin casilla para escribirla
+function pintarPerfil() {
+  const t = PERFIL.letrero || '', e = $('perfil');
+  e.textContent = t; ver(e, !!t);
+  document.documentElement.style.setProperty('--perfil-alto', t ? '16px' : '0px');
+  if (PERFIL.servidor) ver($('cfgUrlCaja'), false);      // la direccion fija no se escribe ni se ensena: sale solo de PERFIL.servidor
+}
+// (W4b) en el sitio de la tienda la direccion es la del SITIO: un aparato preparado (o esperando su permiso) con otra pasa a esa
+async function servidorFijo() {
+  if (S.cfg && S.cfg.url !== PERFIL.servidor) { S.cfg.url = PERFIL.servidor; S.meta.cfg = S.cfg; try { await DB.metaSet({ cfg: S.cfg }); } catch (e) {} }
+  const e = S.meta.esperando;
+  if (e && e.url && e.url !== PERFIL.servidor) { e.url = PERFIL.servidor; try { await DB.metaSet({ esperando: e }); } catch (x) {} }
+}
 async function iniciar() {
   if ('serviceWorker' in navigator && !window.__sinSW) {
     const habia = !!navigator.serviceWorker.controller;
@@ -975,11 +1028,13 @@ async function iniciar() {
     if (S.cfg && S.diaPintado !== hoy() && !$('vHoy').classList.contains('oculto')) pintarTodo();     // paso la medianoche con la pantalla abierta
   }, MIRAR_CADA_MS);
   setInterval(() => { if (S.cfg && !document.hidden) bajar(); }, BAJAR_CADA_MS);
+  pintarPerfil();      // (W4b)
   try { await cargar(); }
   catch (e) {
     S.grave = 'Esta tablet no deja guardar datos (' + (e && (e.name || e.message)) + '). No vendas aquí: usa la hoja y avisa a gerencia.';
     pintarFranjas(); window.__listo = true; return;
   }
+  if (PERFIL.servidor) await servidorFijo();      // (W4b)
   if (!S.cfg && S.meta.esperando && S.meta.esperando.url && S.meta.esperando.dispositivo) {      // (W4.0) se quedo esperando su permiso
     await ponerEspera(S.meta.esperando, 'PENDIENTE', '', '');
     preguntarEspera(true);
@@ -994,6 +1049,7 @@ async function iniciar() {
 }
 // Para las simulaciones (no cambia nada de la pantalla):
 window.__estado = () => ({
+  perfil: PERFIL.letrero, servidorFijo: !!PERFIL.servidor, url: S.cfg ? S.cfg.url : '',      // (W4b)
   cfg: S.cfg && { tienda: S.cfg.tienda, dispositivo: S.cfg.dispositivo }, marca: marca(), vendedora: S.vendedora && S.vendedora.nombre,
   pend: S.filas.filter(f => f.estado === 'pendiente').length, enviadas: S.filas.filter(f => f.estado === 'enviada' && !f.deFuera).length,
   rechazadas: S.filas.filter(f => f.estado === 'rechazada').length, total: S.filas.filter(f => !f.deFuera).length, sello: S.meta.sello, catalogoN: S.meta.catalogoN,
@@ -1005,7 +1061,7 @@ window.__estado = () => ({
   // (W4.0) el alta: el modo del aparato, lo que la lista dice de el, si pide o espera permiso y si tiene secreto (el secreto, NUNCA)
   modo: S.cfg ? (S.cfg.modo || '') : '', conClave: !!(S.cfg && S.cfg.clave), lista: S.meta.lista || null, enLista: enLista(), venta: ventaSePuede(), inventario: invSePuede(),
   permiso: S.permiso ? S.permiso.estado : '', espera: S.espera ? { codigo: S.espera.dispositivo, que: S.espera.que, n: S.espera.n } : null, conSecreto: N.secretoValido(_secreto),
-  tiendaLista: S.tiendaLista || ''
+  tiendaLista: S.tiendaLista || '', mundoMalo: S.mundoMalo || ''      // (W4.4)
 });
 window.__filas = () => S.filas.filter(f => !f.deFuera).map(f => Object.assign({}, f));       // las de esta tablet
 window.__filasTodas = () => S.filas.map(f => Object.assign({}, f));                          // y con las traidas de la otra

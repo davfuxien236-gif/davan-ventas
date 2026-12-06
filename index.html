@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Davan venta">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icono-192.png">
-<title>Davan venta</title>
+<title>Davan venta (PRUEBAS)</title>
 <style>
   /* Una pantalla de trabajo: buscar a la izquierda, el ticket fijo a la derecha, lo de hoy debajo. Todo color sale de estas fichas. */
   :root { --fondo:#f1f4f2; --tarjeta:#ffffff; --campo:#ffffff; --tinta:#1c2622; --suave:#586861; --linea:#d3dcd7; --cab:#2a5a4c; --sobre-cab:#ffffff;
@@ -32,7 +32,10 @@
   body { padding-bottom:calc(72px + env(safe-area-inset-bottom, 0px)); }
   body::before { content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:10; background:var(--cab); }
   .oculto { display:none !important; }
-  header { position:sticky; top:env(safe-area-inset-top, 0px); z-index:3; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding-block:10px;
+  /* (W4b) el letrero del sitio de pruebas: una franja fina arriba del todo, SIEMPRE a la vista (tambien al preparar el aparato y en la espera) y que
+     no ensancha la cabecera. La cabecera se pega debajo de ella: --perfil-alto lo pone app.js (0px en el sitio de la tienda, que no la lleva). */
+  .perfil { position:sticky; top:0; z-index:4; padding-top:env(safe-area-inset-top, 0px); text-align:center; font-size:11px; line-height:16px; font-weight:800; letter-spacing:.3em; background:#b45309; color:#fff; }
+  header { position:sticky; top:calc(env(safe-area-inset-top, 0px) + var(--perfil-alto, 0px)); z-index:3; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding-block:10px;
            padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); background:var(--cab); color:var(--sobre-cab); }
   header .tienda { font-size:19px; font-weight:700; }
   header button { min-height:38px; padding:6px 12px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.4); color:var(--sobre-cab); font-weight:600; }
@@ -66,7 +69,7 @@
   .venta .busca { grid-area:busca; }
   .venta .hoy { grid-area:hoy; }
   .venta .hoy h2:first-child { margin-top:4px; }
-  .venta .der { grid-area:ticket; position:sticky; top:calc(66px + env(safe-area-inset-top, 0px)); }
+  .venta .der { grid-area:ticket; position:sticky; top:calc(66px + env(safe-area-inset-top, 0px) + var(--perfil-alto, 0px)); }
   @media (max-width:700px) { .venta { grid-template-columns:minmax(0,1fr); grid-template-areas:"busca" "ticket" "hoy"; } .venta .der { position:static; } }
   .barra { display:flex; gap:8px; flex-wrap:wrap; }
   .barra input { flex:1 1 160px; min-width:0; font-size:19px; }
@@ -167,6 +170,7 @@
 </style>
 </head>
 <body>
+<div id="perfil" class="perfil oculto"></div>
 <header id="cab" class="oculto">
   <span class="tienda" id="cabTienda"></span>
   <button id="cabVend" type="button"></button>
@@ -181,8 +185,10 @@
   <section id="vConfig" class="tarjeta oculto">
     <h1>Preparar este aparato</h1>
     <p class="pie">Se hace una sola vez y con red. El aparato pide permiso y David lo aprueba en su lista: no hay claves que escribir.</p>
-    <label for="cfgUrl">Dirección del servidor</label>
-    <input id="cfgUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="cfgUrlCaja">
+      <label for="cfgUrl">Dirección del servidor</label>
+      <input id="cfgUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
     <label for="cfgTienda">Tienda</label>
     <select id="cfgTienda"><option>Rinconcito</option><option>Zipolite</option><option>Boutique</option><option>Roma Norte</option></select>
     <div id="cfgClaveCaja" class="oculto">

@@ -1,6 +1,6 @@
 {
-  "name": "Davan - Venta",
-  "short_name": "Davan venta",
+  "name": "Davan - Venta (PRUEBAS)",
+  "short_name": "Davan PRUEBAS",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
