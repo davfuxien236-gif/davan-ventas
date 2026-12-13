@@ -193,7 +193,7 @@ function alCambiarPermisos() {
   if (!S.cfg) return;
   pintarCabecera();
   if (!$('velo').classList.contains('oculto') || S.ticket.length) return;
-  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
+  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCaja') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
   else if (vistaAbierta('vQuien')) ver($('quienGerencia'), !listaAqui() || invSePuede());
   else if (vistaAbierta('vInv') && !invSePuede() && ventaSePuede()) { if (S.vendedora) { verVista('vHoy'); pintarTodo(); } else elegirVendedora(); }
   else if (vistaAbierta('vInv')) pintarInv();
@@ -489,7 +489,11 @@ function pintarCabecera() {
   const con = enRed();
   $('red').textContent = con ? 'con red' : 'SIN RED: se vende igual';
   $('redPunto').classList.toggle('sin', !con);
-  $('pendientes').textContent = String(S.filas.filter(f => f.estado === 'pendiente').length);
+  // (W4.5; David 12/12) con todo mandado no hay numero que leer: 'Todo mandado'; si hay algo guardado sin mandar, 'Por mandar: N'
+  const porM = S.filas.filter(f => f.estado === 'pendiente').length;
+  $('cabMandarTxt').textContent = porM ? 'Por mandar: ' : 'Todo mandado';
+  $('pendientes').textContent = porM ? String(porM) : '';
+  $('cabMandar').setAttribute('data-n', String(porM));
 }
 function pintarFranjas() {
   const caja = $('franjas'); vaciar(caja);
@@ -651,13 +655,25 @@ function queEs(t) {
 function pintarHoy() {
   if (!S.cfg) return;
   const r = resumenHoy(), ul = $('hoyLista'); vaciar(ul);
-  r.tickets.slice(0, 40).forEach(t => {
+  // (W4.5; David 12/12) 'Lo de hoy' es el registro de actividad: los tickets y, entre ellos, las entradas y salidas de efectivo (el
+  // inicio y el cierre de caja van solo en la pestana Caja). Tocar una de efectivo lleva a la Caja, donde esta con lo demas.
+  N.actividad(r.tickets, N.movimientosCaja(S.filas, hoy())).slice(0, 40).forEach(x => {
+    if (x.que === 'efectivo') {
+      const m = x.m, fila = S.filas.find(f => f.id === m.id), est = fila ? fila.estado : '';
+      ul.appendChild(el('li', { class: 'efe', 'data-q': m.que }, [el('button', { type: 'button', onclick: () => { verVista('vCaja'); pintarTodo(); } }, [
+        el('span', { class: 'h', text: m.hora.slice(0, 5) }), el('span', { class: 'que', text: m.que + (m.notas ? ': ' + m.notas : '') }),
+        el('span', { class: 'm', text: (m.signo < 0 ? '− ' : '') + pesos(m.monto) }),
+        el('span', { class: 'abajo' }, [m.vendedora + ' ',
+          el('span', { class: 'marca ' + (m.deFuera ? 'fuera' : est === 'rechazada' ? 'mal' : est === 'pendiente' ? 'pend' : 'env'), text: m.deFuera ? 'de la otra tablet' : est === 'rechazada' ? 'no aceptado' : est === 'pendiente' ? 'por mandar' : 'mandado' })])])]));
+      return;
+    }
+    const t = x.t;
     const mal = t.lineas.some(l => l.estado === 'rechazada'), provs = N.proveedoresDe(t.lineas, S.cat);
     const deQuien = provs.length ? el('span', { class: 'provs' }, provs.slice(0, 3).map(chipProv).concat(provs.length > 3 ? ['+' + (provs.length - 3)] : [])) : null;
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
-      el('span', { class: 'abajo' }, [(t.anulado ? 'ANULADO · ' : '') + (t.pago ? t.pago + ' · ' : '') + t.vendedora + ' ',
+      el('span', { class: 'abajo' }, [(t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
         el('span', { class: 'marca ' + (t.deFuera ? 'fuera' : mal ? 'mal' : t.pendientes ? 'pend' : 'env'), text: t.deFuera ? 'de la otra tablet' : mal ? 'no aceptado' : t.pendientes ? 'por mandar' : 'mandado' }),
         deQuien])])]));
   });
@@ -671,7 +687,7 @@ function pintarCaja(r) {
   const ec = cajaHoy(), a = arqueoHoy(''), otra = hayOtraTablet(), dt = S.meta.diaTraido;
   const dato = (x, y, fuerte) => caja.appendChild(el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: x }), el('span', { text: y })]));
   if (ec.abierta) dato('Inicio de caja (' + ec.inicio.hora.slice(0, 5) + (ec.inicio.aqui ? '' : ', la abrió la otra tablet') + ')', pesos(ec.inicio.monto));
-  M.FORMAS_COBRO.forEach(f => { if (c.cobrado[f]) dato('Cobrado con ' + f.toLowerCase(), pesos(c.cobrado[f])); });
+  M.FORMAS_COBRO.forEach(f => { if (c.cobrado[f]) dato('Cobrado con ' + M.verPago(f).toLowerCase(), pesos(c.cobrado[f])); });
   if (c.entradas) dato('Entradas de efectivo', pesos(c.entradas));
   if (c.salidas) dato('Salidas de efectivo', pesos(c.salidas));
   dato('Venta neta del día', pesos(c.netoTotal), true);
@@ -694,6 +710,7 @@ function pintarCaja(r) {
   const bot = el('div', { class: 'acciones', id: 'cajaBotones' });
   if (!ec.abierta) bot.appendChild(el('button', { type: 'button', class: 'primario', id: 'btnAbrirCaja', text: 'Abrir la caja', onclick: abrirCaja }));
   else bot.appendChild(el('button', { type: 'button', id: 'btnCerrarCaja', text: ec.cerrada ? 'Corregir el cierre' : 'Cerrar la caja', onclick: cerrarCaja }));
+  bot.appendChild(el('button', { type: 'button', id: 'btnEfectivo', text: 'Entrada o salida de efectivo', onclick: fEfectivo }));      // (W4.5; David 12/12) estaba en MAS
   if (otra) bot.appendChild(el('button', { type: 'button', id: 'btnTraerDia', text: 'Traer lo de la otra tablet', onclick: async () => {
     if (!enRed()) { aviso('Sin red: no se puede traer ahora'); return; }
     const ok = await traerDia(); aviso(ok ? 'Traído lo de la otra tablet' : 'No se pudo traer ahora'); pintarTodo();
@@ -723,8 +740,8 @@ function pintarRes() {
   $('exisPie').textContent = exisPie();                 // (W4) de cuando son las existencias que se ven
 }
 function verVista(id) {
-  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vInv'].forEach(v => ver($(v), v === id));
-  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vInv';
+  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCaja', 'vInv'].forEach(v => ver($(v), v === id));      // (W4.5) vCaja: la caja, en su pestana
+  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCaja' || id === 'vInv';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
   verPestanas();                                               // Inventario, solo con gerente en la lista, con la clave de gerencia o en modo prueba; la venta, si el aparato vende
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
@@ -1013,7 +1030,7 @@ async function iniciar() {
   $('cabVend').addEventListener('click', () => { if (!ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
   $('cabMandar').addEventListener('click', () => { mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (v === 'vHoy' && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy') pintarTodo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); } }));
   $('quienGerencia').addEventListener('click', invEntrar);
   invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
@@ -1024,8 +1041,8 @@ async function iniciar() {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
     if (S.cfg && S.permiso && S.permiso.estado !== 'OTRA' && S.permiso.estado !== 'RARO' && !S.pidiendo && !S.permisoT) pedirPermiso();      // (W4.0) por si la pregunta del permiso se quedo sin programar (lo que no se arregla preguntando, solo con su boton)
-    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
-    if (S.cfg && S.diaPintado !== hoy() && !$('vHoy').classList.contains('oculto')) pintarTodo();     // paso la medianoche con la pantalla abierta
+    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCaja') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
+    if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja'))) pintarTodo();     // paso la medianoche con la pantalla abierta
   }, MIRAR_CADA_MS);
   setInterval(() => { if (S.cfg && !document.hidden) bajar(); }, BAJAR_CADA_MS);
   pintarPerfil();      // (W4b)

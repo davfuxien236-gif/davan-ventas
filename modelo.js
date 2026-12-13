@@ -36,6 +36,10 @@
                    TIPO.ENTREGA, TIPO.MOVER_A_BODEGA, TIPO.MOVER_A_TIENDA, TIPO.RETIRO_DE_PRENDA];
   var PAGOS = ['Efectivo', 'Tarjeta', 'Transferencia', 'Tarjeta regalo', 'Wise', 'Mixto'];
   var FORMAS_COBRO = ['Efectivo', 'Tarjeta', 'Transferencia', 'Tarjeta regalo', 'Wise'];
+  /* (W4.5; David 12/12) COMO SE VE una forma de pago en la pantalla. En las filas se sigue guardando el nombre de siempre ('Wise'):
+     la lista de pagos, la caja y los reportes del sistema lo conocen asi; el cambio de nombre en todo el sistema va aparte. */
+  var PAGO_SE_VE = { 'Wise': 'T. internacional' };
+  function verPago(f) { var t = txt(f); return Object.prototype.hasOwnProperty.call(PAGO_SE_VE, t) ? PAGO_SE_VE[t] : t; }
 
   /* ------------------------------------------------------------------------------------------ lo que hace Hojas */
   function vacio(x) { return x === undefined || x === null || x === ''; }
@@ -410,6 +414,6 @@
     VERSION: VERSION, TIPO: TIPO, TIPOS_WEB: TIPOS_WEB, PAGOS: PAGOS, FORMAS_COBRO: FORMAS_COBRO, NO_ESTA: NO_ESTA, SEP: SEP,
     indice: indice, buscar: buscar, prendaDe: prendaDe, precioDe: precioDe, monto: monto, netos: netos, totalDeTicket: totalDeTicket,
     folio: folio, tickets: tickets, caja: caja, hoja: hoja, entradaAHoja: entradaAHoja, estadoArqueo: estadoArqueo, dinero: dinero,
-    valor: valor, N: N, red2: red2, ddmmaa: ddmmaa
+    valor: valor, N: N, red2: red2, ddmmaa: ddmmaa, verPago: verPago
   };
 });

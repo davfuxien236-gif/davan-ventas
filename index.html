@@ -116,7 +116,14 @@
   #velo { position:fixed; inset:0; z-index:10; background:var(--velo); display:flex; align-items:flex-start; justify-content:center; overflow:auto;
           padding:calc(18px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(60px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
   #hoja { background:var(--tarjeta); border-radius:14px; padding:16px; width:100%; max-width:640px; box-shadow:0 12px 40px rgba(0,0,0,.25); }
-  #hoja h1 { font-size:21px; margin:0 0 6px; }
+  #hoja h1 { font-size:21px; margin:0 0 6px; padding-right:46px; }
+  #hoja { position:relative; }
+  /* (W4.5) la X de toda hoja, arriba a la derecha */
+  #hoja .hojaX { position:absolute; top:6px; right:6px; min-width:44px; min-height:44px; padding:0; font-size:28px; line-height:1; font-weight:500;
+                 background:transparent; border:1px solid transparent; color:var(--suave); }
+  #cajaBotones { flex-wrap:wrap; }
+  #cajaBotones button { flex:1 1 180px; }
+  #cajaMovs .dato2 span:last-child { white-space:nowrap; }
   .acciones { display:flex; gap:10px; margin-top:16px; }
   .acciones button { flex:1; }
   .acciones button.primario { flex:2; }
@@ -177,7 +184,7 @@
   <span class="dato" id="cabFecha"></span>
   <span class="hueco"></span>
   <span class="dato"><span id="redPunto" class="punto"></span><span id="red"></span></span>
-  <button id="cabMandar" type="button">Por mandar: <b id="pendientes">0</b></button>
+  <button id="cabMandar" type="button"><span id="cabMandarTxt">Todo mandado</span><b id="pendientes"></b></button>
 </header>
 <main>
   <div id="franjas"></div>
@@ -235,8 +242,6 @@
         <h2>Lo de hoy</h2>
         <ul id="hoyLista"></ul>
         <div class="pie" id="hoyPie"></div>
-        <h2>La caja</h2>
-        <div class="tarjeta" id="cajaVista"></div>
       </div>
       <div class="der tarjeta">
         <h2 style="margin-top:0">El ticket</h2>
@@ -258,6 +263,11 @@
     <ul id="res"></ul>
     <div class="pie" id="resPie"></div>
     <div class="pie" id="exisPie"></div>
+  </section>
+
+  <section id="vCaja" class="oculto">
+    <h2 style="margin-top:4px">La caja</h2>
+    <div class="tarjeta" id="cajaVista"></div>
   </section>
 
   <section id="vInv" class="oculto">
@@ -293,6 +303,7 @@
 <nav id="pestanas" class="oculto">
   <button data-v="vHoy" class="activa" type="button">Hoy</button>
   <button data-v="vBuscar" type="button">Buscar</button>
+  <button data-v="vCaja" id="pesCaja" type="button">Caja</button>
   <button data-v="vInv" id="pesInv" class="oculto" type="button">Inventario</button>
 </nav>
 

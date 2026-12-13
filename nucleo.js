@@ -21,7 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function (M) {
   'use strict';
 
-  var VERSION = 'w4.4';
+  var VERSION = 'w4.5';
   var T = M.TIPO;
   var ENC = ['id', 'recibida', 'tienda', 'dispositivo', 'version', 'vendedora', 'dia', 'hora', 'reloj', 'clase', 'tipo',
              'ticket', 'nticket', 'linea', 'codigo', 'prenda', 'cantidad', 'precio', 'descuento', 'monto', 'pago', 'folio',
@@ -273,6 +273,26 @@
     if (!formaDeCobro(forma)) return ['una forma de pago de la lista'];
     return [];
   }
+  /* (W4.5; David 12/12) LO QUE PIDE UNA FORMA DE COBRO ADEMAS DEL DINERO: la tarjeta de regalo, su FOLIO (3 letras o cifras como
+     minimo); la transferencia internacional ('Wise' en las filas), su DETALLE (5 como minimo). formas: las formas usadas (la de la
+     operacion, o las partes de un Mixto); x: { folio, detalle }. Devuelve { faltas, notas (lo que va a las Notas de la fila) }.
+     Sin x (undefined: quien llama es de antes de la W4.5, como los casos del oraculo) no pide nada. */
+  var PAGO_PIDE = [
+    { forma: 'Tarjeta regalo', campo: 'folio', min: 3, falta: 'el folio de la tarjeta de regalo (3 letras o numeros como minimo)', etq: 'Tarjeta de regalo' },
+    { forma: 'Wise', campo: 'detalle', min: 5, falta: 'el detalle de la transferencia internacional (5 letras o numeros como minimo)', etq: 'T. internacional' }];
+  function letrasYCifras(s) { return (sinAcentos(s).match(/[a-z0-9]/g) || []).length; }
+  function pagoPide(formas, x) {
+    var out = { faltas: [], notas: '' }, partes = [];
+    if (x === undefined || x === null) return out;
+    PAGO_PIDE.forEach(function (p) {
+      if ((formas || []).indexOf(p.forma) < 0) return;
+      var v = limpio(x[p.campo]);
+      if (letrasYCifras(v) < p.min) out.faltas.push(p.falta); else partes.push(p.etq + ': ' + v);
+    });
+    out.notas = partes.join(' / ');
+    return out;
+  }
+  function obsCon(notasPago, obs) { var a = limpio(notasPago), b = limpio(obs); return a && b ? a + ' / ' + b : (a || b); }
   function conClientaEnNotas(s) {   /* dos letras y siete cifras: el nombre y el telefono */
     var t = txt(s);
     return (sinAcentos(t).match(/[a-z]/g) || []).length >= 2 && (t.match(/\d/g) || []).length >= 7;
@@ -332,9 +352,11 @@
       suma = M.red2(suma);
       if (partes.length >= 2 && f.length === 0 && suma !== total) f.push('que las partes del Mixto sumen ' + M.dinero(total) + ' (suman ' + M.dinero(suma) + ')');
     }
+    var ppV = pagoPide(pago.forma === 'Mixto' ? (pago.partes || []).map(function (p) { return txt(p.forma); }) : [txt(pago.forma)], b.pagoExtra);   /* (W4.5) */
+    f = f.concat(ppV.faltas);
     if (defs.length > MAX_LINEAS) f.push('un ticket de ' + MAX_LINEAS + ' filas como mucho (partelo en dos)');
     if (f.length) return fin(f, []);
-    return fin([], conObs(lineas(ctx, tk, defs), b.obs), { ticket: tk.id, nticket: tk.nticket, total: total });
+    return fin([], conObs(lineas(ctx, tk, defs), obsCon(ppV.notas, b.obs)), { ticket: tk.id, nticket: tk.nticket, total: total });
   }
 
   /* APARTADO: b = { codigo, precio (solo si el catalogo no lo trae), cliente, clienta ('nombre y telefono'), anticipo,
@@ -344,7 +366,8 @@
     var m = num(b.anticipo);
     f = f.concat(faltaCliente(b.cliente));
     if (!conClientaEnNotas(b.clienta)) f.push('el nombre y el telefono de la clienta (2 letras y 7 cifras)');
-    if (!(m > 0)) f.push('el anticipo'); else f = f.concat(faltaForma(b.forma, 'la forma de pago del anticipo'));
+    var ppA = pagoPide([txt(b.forma)], b.pagoExtra);   /* (W4.5) */
+    if (!(m > 0)) f.push('el anticipo'); else f = f.concat(faltaForma(b.forma, 'la forma de pago del anticipo')).concat(ppA.faltas);
     if (p.art && p.precio > 0 && m - p.precio > 0.005) f.push('un anticipo que no pase del precio (' + M.dinero(p.precio) + ')');
     if (!txt(ctx.marca)) f.push('la marca de esta tablet (abre una vez con red)');
     if (f.length) return fin(f, []);
@@ -352,7 +375,7 @@
     var fo = M.folio(ctx.etqTienda, fechaMx(ctx.ms).dia, ctx.etqVendedora, ctx.marca, b.cuenta);
     var fs = lineas(ctx, tk, [
       { tipo: T.APARTADO, codigo: p.art.codigo, prenda: M.prendaDe(p.art), cantidad: 1, precio: p.precio, folio: fo, notas: b.clienta },
-      { tipo: T.ABONO, cantidad: 1, precio: M.red2(m), pago: b.forma, folio: fo }]);
+      { tipo: T.ABONO, cantidad: 1, precio: M.red2(m), pago: b.forma, folio: fo, notas: ppA.notas }]);   /* (W4.5) el folio de la tarjeta, en la fila del dinero */
     return fin([], fs, { ticket: tk.id, nticket: tk.nticket, folio: fo, total: M.red2(m) });
   }
 
@@ -363,24 +386,37 @@
     if (!(m > 0)) f.push('el importe');
     f = f.concat(faltaForma(b.forma));
     if (a && m > 0 && m - Number(a.saldo) > 0.005) f.push('un importe que no pase del saldo (' + M.dinero(Number(a.saldo) || 0) + ')');
+    var ppB = pagoPide([txt(b.forma)], b.pagoExtra);   /* (W4.5) */
+    f = f.concat(ppB.faltas);
     if (f.length) return fin(f, []);
     var tk = ticketDe(ctx, { nticket: b.nticket });
-    var fs = conObs(lineas(ctx, tk, [{ tipo: T.ABONO, cantidad: 1, precio: M.red2(m), pago: b.forma, folio: a.folio }]), b.obs);
+    var fs = conObs(lineas(ctx, tk, [{ tipo: T.ABONO, cantidad: 1, precio: M.red2(m), pago: b.forma, folio: a.folio }]), obsCon(ppB.notas, b.obs));
     return fin([], fs, { ticket: tk.id, nticket: tk.nticket, total: M.red2(m) });
   }
 
-  /* ENTREGA: b = { apartado: { folio, saldo, codigo, prenda }, forma (solo si hay saldo), nticket, obs } */
+  /* ENTREGA: b = { apartado: { folio, saldo, codigo, prenda }, forma (solo si hay saldo), importe, nticket, obs }.
+     (W4.5; David 12/12) EL IMPORTE SE ESCRIBE y tiene que ser el saldo: con menos no se entrega (una parte es un Abono). Si no viene
+     (undefined: quien llama es de antes de la W4.5), se cobra el saldo como antes. */
   function entrega(ctx, b) {
     var f = [], a = b.apartado;
     if (!a || !txt(a.folio)) return fin(['el folio'], []);
     var saldo = M.red2(Number(a.saldo) || 0);
     if (saldo < 0) f.push('un apartado con el saldo bien (avisa a gerencia)');
-    if (saldo > 0) f = f.concat(faltaForma(b.forma, 'la forma de pago del saldo'));
+    var ppE = pagoPide(saldo > 0 ? [txt(b.forma)] : [], b.pagoExtra);   /* (W4.5) */
+    if (saldo > 0) {
+      if (b.importe !== undefined) {
+        var imp = num(b.importe);
+        if (!(imp > 0)) f.push('el importe que se cobra (el saldo: ' + M.dinero(saldo) + ')');
+        else if (saldo - imp > 0.005) f.push('el importe completo: faltan ' + M.dinero(M.red2(saldo - imp)) + ' para el saldo de ' + M.dinero(saldo) + ' (si paga solo una parte, es un Abono)');
+        else if (imp - saldo > 0.005) f.push('un importe que no pase del saldo (' + M.dinero(saldo) + ')');
+      }
+      f = f.concat(faltaForma(b.forma, 'la forma de pago del saldo')).concat(ppE.faltas);
+    }
     if (f.length) return fin(f, []);
     var art = vacio(a.codigo) ? null : M.buscar(ctx.cat, a.codigo);
     var tk = ticketDe(ctx, { nticket: b.nticket });
     var fs = conObs(lineas(ctx, tk, [{ tipo: T.ENTREGA, codigo: art ? art.codigo : txt(a.codigo), prenda: art ? M.prendaDe(art) : txt(a.prenda),
-                                       cantidad: 1, precio: saldo, pago: saldo > 0 ? b.forma : '', folio: a.folio }]), b.obs);
+                                       cantidad: 1, precio: saldo, pago: saldo > 0 ? b.forma : '', folio: a.folio }]), obsCon(ppE.notas, b.obs));
     return fin([], fs, { ticket: tk.id, nticket: tk.nticket, total: saldo });
   }
 
@@ -408,11 +444,13 @@
     });
     dif = M.red2(dif);
     f = f.concat(faltaCliente(b.cliente));
-    if (f.length === 0 && dif !== 0) f = f.concat(faltaForma(b.forma, 'la forma de pago de la diferencia (' + M.dinero(dif) + ')'));
+    /* (W4.5; David 12/12) con saldo a favor lo que falta no es 'la forma de pago': es COMO SE LE DEVUELVE */
+    var ppC = pagoPide(dif !== 0 ? [txt(b.forma)] : [], b.pagoExtra);
+    if (f.length === 0 && dif !== 0) f = f.concat(faltaForma(b.forma, dif < 0 ? 'como se le devuelve el saldo a favor (' + M.dinero(-dif) + ')' : 'la forma de pago de la diferencia (' + M.dinero(dif) + ')')).concat(ppC.faltas);
     if (f.length) return fin(f, [], { diferencia: dif });
     if (dif !== 0) defs[primera].pago = b.forma;
     var tk = ticketDe(ctx, { nticket: b.nticket, cliente: b.cliente });
-    return fin([], conObs(lineas(ctx, tk, defs), b.obs), { ticket: tk.id, nticket: tk.nticket, diferencia: dif, total: dif });
+    return fin([], conObs(lineas(ctx, tk, defs), obsCon(ppC.notas, b.obs)), { ticket: tk.id, nticket: tk.nticket, diferencia: dif, total: dif });
   }
 
   /* DEVOLUCION (sin cambio): b = { lineas: [{ codigo, cantidad, precio }], forma (como se devuelve el dinero), nticket, obs } */
@@ -426,10 +464,11 @@
       defs.push({ tipo: T.DEVOLUCION, codigo: p.art.codigo, prenda: M.prendaDe(p.art), cantidad: p.cantidad, precio: p.precio, pago: txt(b.forma) });
       total += M.monto(T.DEVOLUCION, p.cantidad, p.precio, 0);
     });
-    f = f.concat(faltaForma(b.forma, 'como se devuelve el dinero'));
+    var ppD = pagoPide([txt(b.forma)], b.pagoExtra);   /* (W4.5) */
+    f = f.concat(faltaForma(b.forma, 'como se devuelve el dinero')).concat(ppD.faltas);
     if (f.length) return fin(f, []);
     var tk = ticketDe(ctx, { nticket: b.nticket });
-    return fin([], conObs(lineas(ctx, tk, defs), b.obs), { ticket: tk.id, nticket: tk.nticket, total: M.red2(total) });
+    return fin([], conObs(lineas(ctx, tk, defs), obsCon(ppD.notas, b.obs)), { ticket: tk.id, nticket: tk.nticket, total: M.red2(total) });
   }
 
   /* MOVER y RETIRO DE PRENDA: b = { codigo, cantidad, hacia: 'BODEGA' | 'TIENDA' | 'FUERA', tipos (los de la tienda), notas, nticket }.
@@ -696,6 +735,45 @@
         var que = f.clase === 'CAJA' ? (f.tipo === 'INICIO' ? 'Inicio de caja' : 'Cierre de caja') : (f.tipo === 'Salida' ? 'Salida de efectivo' : 'Entrada de efectivo');
         return { hora: txt(f.hora), que: que, monto: M.N(f.monto), signo: f.clase === 'CAJA' ? 0 : (f.tipo === 'Salida' ? -1 : 1), notas: txt(f.notas), vendedora: txt(f.vendedora), deFuera: !!f.deFuera, id: f.id };
       });
+  }
+  /* (W4.5; David 12/12) LO DE HOY ES EL REGISTRO DE ACTIVIDAD: los tickets y, entre ellos, las ENTRADAS y SALIDAS de efectivo (el
+     inicio y el cierre de caja no: van solo en la pestana Caja). tickets: los de resumen, en su orden (lo ultimo, arriba), que no
+     se cambia; movs: movimientosCaja(...). Cada movimiento queda encima del primer ticket que no es posterior a el.
+     Devuelve [{ que: 'ticket', t } | { que: 'efectivo', m }]. */
+  function actividad(tickets, movs) {
+    var ms = (movs || []).filter(function (m) { return m.signo !== 0; }).slice()
+      .sort(function (a, b) { return a.hora > b.hora ? -1 : a.hora < b.hora ? 1 : (a.id > b.id ? -1 : 1); });
+    var out = [], j = 0;
+    (tickets || []).forEach(function (t) {
+      while (j < ms.length && ms[j].hora >= txt(t.hora)) out.push({ que: 'efectivo', m: ms[j++] });
+      out.push({ que: 'ticket', t: t });
+    });
+    while (j < ms.length) out.push({ que: 'efectivo', m: ms[j++] });
+    return out;
+  }
+  /* (W4.5; David 12/12) EL MIXTO SUGIERE LO QUE FALTA, TAMBIEN EN LA TERCERA PARTE. montos: los tres textos; autos: [bool x 3], true =
+     ese monto lo puso la sugerencia y no la vendedora; cual: la parte que la vendedora acaba de escribir (0, 1 o 2). Al escribir la
+     1, la 2 toma lo que falta (si esta vacia o era sugerida) y la 3 sugerida se borra; si la 2 es de la vendedora, lo que falta va a
+     la 3. Al escribir la 2, la 3 toma lo que falta (si esta vacia o era sugerida), o se borra si ya no falta nada. Lo que la
+     vendedora escribio no se toca nunca. Devuelve { montos, autos }. */
+  function mixtoSugerir(total, montos, autos, cual) {
+    var m = [0, 1, 2].map(function (i) { return txt((montos || [])[i]).trim(); }), a = [0, 1, 2].map(function (i) { return !!(autos || [])[i]; });
+    var v = function (i) { var x = num(m[i]); return x > 0 ? x : 0; };
+    var aLaTres = function () {
+      var falta = M.red2(num(total) - v(0) - v(1));
+      if (v(0) > 0 && v(1) > 0 && falta > 0) { m[2] = String(falta); a[2] = true; } else if (a[2]) { m[2] = ''; a[2] = false; }
+    };
+    if (cual === 0 || cual === 1 || cual === 2) a[cual] = false;
+    if (cual === 0) {
+      if (m[1] === '' || a[1]) {
+        var falta2 = M.red2(num(total) - v(0));
+        if (v(0) > 0 && falta2 > 0) { m[1] = String(falta2); a[1] = true; } else if (a[1]) { m[1] = ''; a[1] = false; }
+        if (a[2]) { m[2] = ''; a[2] = false; }
+      } else if (m[2] === '' || a[2]) aLaTres();
+    } else if (cual === 1) {
+      if (m[2] === '' || a[2]) aLaTres();
+    }
+    return { montos: m, autos: a };
   }
   /* A QUE TICKETS DE HOY SE PUEDE ANADIR (David: 'anadir a un ticket anterior del mismo turno', no solo al ultimo): los
      de venta de ESTA tablet, de hoy, sin anular y con los datos de la clienta; lo ultimo, arriba (como en resumen). */
@@ -1410,6 +1488,7 @@
     INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen, invMomento: invMomento, conteoContra: conteoContra,
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
+    pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
     INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,

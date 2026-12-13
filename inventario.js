@@ -207,7 +207,7 @@ function recLinea(l) {
   const nQ = l.enviadas - l.recibidas;   // (W4.1) lo que no se marca sigue en camino; en singular cuando es una
   const estado = !tocada ? 'sin tocar: se queda en camino' : l.recibidas === l.enviadas ? 'completa' : (nQ === 1 ? 'queda 1 en camino' : 'quedan ' + nQ + ' en camino');
   const que = el('div', { class: 'que' }, [l.codigo + (a ? ' · ' + M.prendaDe(a) : ''), el('small', { text: 'En camino ' + l.enviadas + ' · ' + estado })]);
-  const comp = el('button', { type: 'button', class: 'quitar', text: 'Completa', onclick: () => recCambiar(N.recCompletar(I.rec.lista, l.codigo), l.codigo) });
+  const comp = el('button', { type: 'button', class: 'quitar', text: 'Llegó completa', onclick: () => recCambiar(N.recCompletar(I.rec.lista, l.codigo), l.codigo) });
   return el('li', { class: (!tocada ? 'cero' : '') + (S.invNuevo === l.codigo ? ' nuevo' : ''), 'data-c': l.codigo, 'data-r': tocada ? String(l.recibidas) : '' },      // (W4.1) la linea a medias ya no va en rojo: lo que falta sigue en camino
     [el('div', { class: 'cant' }, [menos, inp, mas]), que, comp]);
 }
@@ -272,7 +272,10 @@ function recElegirHoja(fallo) {
     fallo ? el('div', { class: 'franja ambar', id: 'recFallo' }, [el('span', { text: 'No pude bajar ahora lo que está en camino (' + fallo + ').' + (C ? ' Esta es la última lista que bajó este aparato.' : '') })]) : null,
     ops.length ? el('ul', { class: 'elegir', id: 'recOps' }, items) : el('p', { id: 'recNada', text: C ? 'No hay ningún traspaso en camino para esta clave de gerencia.' : 'Todavía no se ha podido bajar lo que está en camino.' }),
     C ? el('p', { class: 'pie', id: 'recAl', text: 'Lo que está en camino' + (C.al ? ' (último cambio: ' + recAl(C.al) + ')' : '') + '. Sale lo que llega a las sucursales en las que recibes; primero, lo que llega a esta tienda.' }) : null,
-    el('div', { class: 'acciones' }, [el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja })])]);
+    // (W4.5; David 12/12) lo recien aplicado tarda en salir aqui (el sistema rehace la lista despues de aplicar): se dice, y se puede buscar otra vez sin cerrar
+    el('p', { class: 'pie', id: 'recTarda', text: 'Un traspaso recién aplicado tarda 1 o 2 minutos en salir aquí. Si no lo ves, toca «Buscar otra vez».' }),
+    el('div', { class: 'acciones' }, [el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja }),
+      el('button', { type: 'button', id: 'recOtraVez', text: 'Buscar otra vez', onclick: async e => { const b = e.currentTarget; if (b.disabled) return; b.disabled = true; try { await recEmpezar(); } finally { b.disabled = false; } } })])]);
 }
 async function recElegir(o, quedan) {
   const I = invDatos();

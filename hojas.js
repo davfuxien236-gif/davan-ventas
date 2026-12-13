@@ -6,6 +6,8 @@
 // ----------------------------------------------------------------------------------------------- piezas de una hoja
 function hoja(titulo, nodos) {
   const h = $('hoja'); vaciar(h);
+  // (W4.5; David 12/12) toda hoja se cierra tambien con su X, arriba a la derecha: hace lo mismo que tocar fuera (no cierra mientras guarda)
+  h.appendChild(el('button', { type: 'button', id: 'hojaX', class: 'hojaX', 'aria-label': 'Cerrar', text: '×', onclick: () => { if (!S.guardando) cerrarHoja(); } }));
   h.appendChild(el('h1', { text: titulo }));
   nodos.forEach(n => { if (n) h.appendChild(n); });
   h.appendChild(el('div', { id: 'hojaAviso' }));
@@ -25,19 +27,19 @@ function enHojaCon(t, botones) {
   a.scrollIntoView({ block: 'nearest' });
 }
 function campo(etq, control) { return el('div', {}, [el('label', { text: etq }), control]); }
-function chips(opciones, alElegir, actual) {
+function chips(opciones, alElegir, actual, seVe) {      // (W4.5) seVe: como se ensena cada opcion (lo que vale no cambia)
   const caja = el('div', { class: 'chips' });
   opciones.forEach(o => {
-    const b = el('button', { type: 'button', text: o, class: o === actual ? 'sel' : '' });
+    const b = el('button', { type: 'button', text: seVe ? seVe(o) : o, 'data-o': o, class: o === actual ? 'sel' : '' });
     b.addEventListener('click', () => { caja.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); alElegir(o); });
     caja.appendChild(b);
   });
   return caja;
 }
-function selector(opciones, vacio, actual) {
+function selector(opciones, vacio, actual, seVe) {
   const s = el('select');
   s.appendChild(el('option', { value: '', text: vacio }));
-  opciones.forEach(o => { const op = el('option', { value: o, text: o }); if (o === actual) op.selected = true; s.appendChild(op); });
+  opciones.forEach(o => { const op = el('option', { value: o, text: seVe ? seVe(o) : o }); if (o === actual) op.selected = true; s.appendChild(op); });
   return s;
 }
 function importe(ph, valor) {
@@ -122,31 +124,49 @@ function formaDePago(etq, conMixto, total) {
   const prim = ['Efectivo', 'Tarjeta', 'Transferencia'].filter(x => todas.indexOf(x) >= 0), mas = todas.filter(x => prim.indexOf(x) < 0);
   const hayMixto = conMixto && (listas().pagos || []).indexOf('Mixto') >= 0;
   const p = { forma: '' }, filas = [], suma = el('div', { class: 'pie', id: 'mixtoSuma' });
-  const mixto = el('div', { class: 'oculto', id: 'mixto' }), masCaja = el('div', { class: 'oculto', style: 'margin-top:10px' });
+  const mixto = el('div', { class: 'oculto', id: 'mixto' }), masCaja = el('div', { class: 'oculto', id: 'pagoMas', style: 'margin-top:10px' });
+  // (W4.5; David 12/12) lo que pide la forma ademas del dinero: el folio de la tarjeta de regalo y el detalle de la transferencia
+  // internacional ('Wise' en las filas). Salen solo cuando esa forma esta puesta (sola o como parte de un Mixto); el nucleo los exige.
+  const inFolio = textoLibre('Letras o números: 3 como mínimo'), inDet = textoLibre('Referencia, banco, quién la mandó… (5 como mínimo)');
+  inFolio.id = 'pagoFolio'; inDet.id = 'pagoDetalle'; inFolio.maxLength = 40; inDet.maxLength = 120;
+  const cFolio = campo('Folio de la tarjeta de regalo', inFolio), cDet = campo('Detalle de la transferencia internacional', inDet);
   const partes = () => filas.map(f => ({ forma: f.s.value, monto: f.i.value.trim() }));
+  const formas = () => (p.forma === 'Mixto' ? partes().map(x => x.forma).filter(Boolean) : p.forma ? [p.forma] : []);
+  const pedir = () => { const fs = formas(); ver(cFolio, fs.indexOf('Tarjeta regalo') >= 0); ver(cDet, fs.indexOf('Wise') >= 0); };
   const rehacer = () => {
     let t = 0; partes().forEach(x => { const m = N.num(x.monto); if (m > 0) t += m; });
     suma.textContent = 'Suman ' + pesos(M.red2(t)) + ' de ' + pesos(total);
+    pedir();
   };
+  const autos = [false, false, false];      // (W4.5) los montos que puso la sugerencia y no la vendedora
   for (let k = 0; k < 3; k++) {
-    const s = selector(todas, k < 2 ? 'Forma ' + (k + 1) : 'Forma 3 (si hay)'), i = importe('Monto ' + (k + 1));
-    s.addEventListener('change', rehacer); i.addEventListener('input', rehacer);
+    const s = selector(todas, k < 2 ? 'Forma ' + (k + 1) : 'Forma 3 (si hay)', '', M.verPago), i = importe('Monto ' + (k + 1));
+    s.addEventListener('change', rehacer);
+    i.addEventListener('input', () => {      // (W4.5) lo que falta se sugiere en la parte siguiente: tambien en la tercera
+      if (total > 0) {
+        const r = N.mixtoSugerir(total, filas.map(f => f.i.value), autos, k);
+        r.montos.forEach((m, j) => { if (j !== k) filas[j].i.value = m; autos[j] = r.autos[j]; });
+      }
+      rehacer();
+    });
     filas.push({ s, i });
     mixto.appendChild(el('div', { class: 'dos', style: 'margin-top:8px' }, [s, i]));
   }
-  filas[0].i.addEventListener('input', () => {      // la segunda parte, lo que falta
-    const m = N.num(filas[0].i.value);
-    if (m > 0 && m < total && !filas[2].i.value.trim()) filas[1].i.value = String(M.red2(total - m));
-    rehacer();
-  });
   mixto.appendChild(suma);
-  masCaja.appendChild(chips(mas, v => { p.forma = v; }));
+  masCaja.appendChild(chips(mas, v => { p.forma = v; pedir(); }, undefined, M.verPago));
   const ops = prim.concat(hayMixto ? ['Mixto'] : []).concat(mas.length ? ['Más formas'] : []);
+  const sinElegir = caja => caja.querySelectorAll('.chips button').forEach(x => x.classList.remove('sel'));
   p.nodo = el('div', { id: 'pago' }, [campo(etq || 'Forma de pago', chips(ops, v => {
     ver(mixto, v === 'Mixto'); ver(masCaja, v === 'Más formas');
+    if (v === 'Más formas') sinElegir(masCaja);      // (W4.5) al volver a 'Mas formas' no queda marcada la de antes: se elige otra vez
     p.forma = v === 'Más formas' ? '' : v; rehacer();
-  })), masCaja, mixto]);
+  }, undefined, M.verPago)), masCaja, mixto, cFolio, cDet]);
+  ver(cFolio, false); ver(cDet, false);
   p.valor = () => ({ forma: p.forma, partes: p.forma === 'Mixto' ? partes() : [] });
+  p.extra = () => ({ folio: inFolio.value, detalle: inDet.value });      // (W4.5) va al nucleo como pagoExtra
+  // (W4.5) vuelve a 'sin elegir'. El folio y el detalle escritos tambien se quitan: eran de la forma de antes (la tarjeta con la que
+  // pagaba no es la tarjeta que se le da al devolverle)
+  p.limpiar = () => { p.forma = ''; sinElegir(p.nodo); ver(mixto, false); ver(masCaja, false); inFolio.value = ''; inDet.value = ''; pedir(); };
   return p;
 }
 // elegir un articulo del catalogo dentro de una hoja: por codigo, por nombre o con la camara
@@ -194,7 +214,7 @@ function abrirCobrar() {
     acciones('Cobrar ' + pesos(total), () => op(ctx => N.venta(ctx, {
       lineas: S.ticket.map(l => ({ codigo: l.sinCodigo ? (l.codigoEscrito || '') : l.codigo, prenda: l.prenda, cantidad: l.cantidad, precio: l.precio,
                                    descuento: l.descuento, notas: l.notas, proveedor: l.proveedor })),
-      pago: p.valor(), cliente: fijo ? fijo.cliente : c.datos(), obs: obs.value, nticket: resumenHoy().siguienteTicket,
+      pago: p.valor(), pagoExtra: p.extra(), cliente: fijo ? fijo.cliente : c.datos(), obs: obs.value, nticket: resumenHoy().siguienteTicket,
       ticket: fijo ? { id: fijo.ticket, nticket: fijo.nticket, lineas: Math.max.apply(null, fijo.lineas.map(l => Number(l.linea) || 0)), cliente: fijo.cliente } : null
     }), r => 'Guardado: ticket ' + marca() + '-' + r.nticket + ' · ' + pesos(r.total), () => { S.ticket = []; S.fijo = null; }))]);
 }
@@ -251,12 +271,9 @@ function abrirMas() {
   if (tiene(M.TIPO.MOVER_A_BODEGA) || tiene(M.TIPO.MOVER_A_TIENDA)) items.push(['Mover', 'entre la tienda y la bodega', fMover]);
   if (tiene(M.TIPO.RETIRO_DE_PRENDA)) items.push(['Retiro de prenda', 'sale una pieza sin venderse', fRetiro]);
   items.push(['Sin código', 'una prenda que no está en el catálogo', () => fSinCodigo('')]);
-  items.push(['Entrada o salida de efectivo', 'dinero que entra o sale de la caja sin ser una venta', fEfectivo]);
-  items.push(['Mi turno', 'entrada, pausa, regreso y salida', fTurno]);
-  items.push(['La caja', 'abrirla al empezar y cerrarla con su arqueo', () => { cerrarHoja(); if (cajaHoy().abierta) cerrarCaja(); else abrirCaja(); }]);
+  // (W4.5; David 12/12) fuera de MAS: 'Mi turno' (es el boton con el nombre de la vendedora, arriba), 'La caja' y 'Entrada o salida de
+  // efectivo' (estan en la pestana Caja) e 'Inventario (gerencia)' (su pestana sale sola en el aparato que puede; si no, por '¿Quien vende?')
   items.push(['Renovar el catálogo', 'baja lo último publicado (con red)', () => { cerrarHoja(); bajar(true); }]);
-  const lst = listaAqui();      // (W4.0) en modo lista no hay clave de gerencia: entra el aparato al que David le puso gerente
-  items.push(['Inventario (gerencia)', 'llegadas y traspasos escaneando' + (lst ? (lst.gerente ? '' : '; este aparato no tiene gerente en la lista') : S.meta.sinClaves ? '' : '; pide la clave de gerencia'), () => { cerrarHoja(); invEntrar(); }]);
   items.push(['Copia de lo guardado', 'para sacar de la tablet lo que tiene, si un día no se puede mandar', fCopia]);
   hoja('Más', [el('div', { class: 'menu' }, items.map(x => el('button', { type: 'button', 'data-m': x[0], onclick: x[2] }, [x[0], el('small', { text: x[1] })]))),
     el('div', { class: 'acciones' }, [el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja })])]);
@@ -271,7 +288,7 @@ function fApartado() {
     elegirArticulo('La pieza', x => { a = x; ver(preCaja, !!x && !(M.precioDe(x) > 0)); }), preCaja, c.nodo,
     campo('Nombre y teléfono de la clienta', clienta), campo('Anticipo', ant), p.nodo,
     acciones('Apartar', () => op(ctx => N.apartado(ctx, { codigo: a ? a.codigo : '', precio: a && !(M.precioDe(a) > 0) ? pre.value : undefined, cliente: c.datos(), clienta: clienta.value,
-      anticipo: ant.value, forma: p.valor().forma, nticket: resumenHoy().siguienteTicket, cuenta: resumenHoy().siguienteApartado }),
+      anticipo: ant.value, forma: p.valor().forma, pagoExtra: p.extra(), nticket: resumenHoy().siguienteTicket, cuenta: resumenHoy().siguienteApartado }),
       r => 'Apartado guardado. Folio ' + r.folio))]);
 }
 function selFolio(soloConSaldo) {
@@ -284,18 +301,21 @@ function fAbono() {
   const f = selFolio(true), monto = importe('Importe'), p = formaDePago('Forma de pago', false), obs = textoLibre('Opcional'), op = operacion();
   hoja('Abono', [el('p', { class: 'pie', text: 'Dinero de un apartado, con su folio. Nunca más que el saldo.' }),
     campo('Folio', f.s), campo('Importe', monto), p.nodo, campo('Observación', obs),
-    acciones('Abonar', () => op(ctx => N.abono(ctx, { apartado: f.de(), monto: monto.value, forma: p.valor().forma, nticket: resumenHoy().siguienteTicket, obs: obs.value }),
+    acciones('Abonar', () => op(ctx => N.abono(ctx, { apartado: f.de(), monto: monto.value, forma: p.valor().forma, pagoExtra: p.extra(), nticket: resumenHoy().siguienteTicket, obs: obs.value }),
       r => 'Abono guardado: ' + pesos(r.total)))]);
 }
 function fEntrega() {
-  const f = selFolio(false), info = el('div', { class: 'pie' }), p = formaDePago('Forma de pago del saldo', false), obs = textoLibre('Opcional'), op = operacion();
+  const f = selFolio(false), info = el('div', { class: 'pie', id: 'entregaInfo' }), p = formaDePago('Forma de pago del saldo', false), obs = textoLibre('Opcional'), op = operacion();
+  // (W4.5; David 12/12) el importe se ESCRIBE y tiene que ser el saldo: con menos no se entrega (lo dice el nucleo, con lo que falta)
+  const imp = importe('Lo que paga ahora'), cImp = campo('Importe que se cobra', imp);
+  imp.id = 'entregaImporte';
   f.s.addEventListener('change', () => {
     const x = f.de();
-    info.textContent = x ? 'Saldo: ' + pesos(x.saldo) + (x.saldo > 0 ? ' (se cobra exacto)' : ' (ya está pagado: no se cobra nada)') : '';
-    ver(p.nodo, !x || x.saldo > 0);
+    info.textContent = x ? 'Saldo: ' + pesos(x.saldo) + (x.saldo > 0 ? '. Escribe lo que paga: tiene que ser el saldo completo. Si paga solo una parte, es un Abono.' : ' (ya está pagado: no se cobra nada)') : '';
+    ver(p.nodo, !x || x.saldo > 0); ver(cImp, !x || x.saldo > 0); imp.value = '';
   });
-  hoja('Entrega', [el('p', { class: 'pie', text: 'La clienta se lleva su apartado.' }), campo('Folio', f.s), info, p.nodo, campo('Observación', obs),
-    acciones('Entregar', () => op(ctx => N.entrega(ctx, { apartado: f.de(), forma: p.valor().forma, nticket: resumenHoy().siguienteTicket, obs: obs.value }),
+  hoja('Entrega', [el('p', { class: 'pie', text: 'La clienta se lleva su apartado.' }), campo('Folio', f.s), info, cImp, p.nodo, campo('Observación', obs),
+    acciones('Entregar', () => op(ctx => N.entrega(ctx, { apartado: f.de(), forma: p.valor().forma, importe: imp.value, pagoExtra: p.extra(), nticket: resumenHoy().siguienteTicket, obs: obs.value }),
       r => 'Entrega guardada' + (r.total > 0 ? ': se cobró ' + pesos(r.total) : '')))]);
 }
 // (W3.6; David) EL CAMBIO CON VARIAS PRENDAS DE CADA LADO. Cada lado tiene su caja de elegir y 'Añadir otra': lo ya puesto
@@ -327,12 +347,15 @@ function ladoCambio(etq, conPrecio, etqPrecio, alCambiar, id) {
     paraCuenta: () => lista.map(x => ({ cantidad: x.cantidad, precio: x.precio })).concat(nueva.a ? [{ cantidad: nueva.datos().cantidad, precio: precioDe(nueva.datos()) }] : []) };
 }
 function fCambio() {
-  let avisado = null;                        // el saldo a favor con el que ya se aviso: el segundo toque guarda
+  let avisado = null;                        // el saldo a favor (y como se devuelve) con el que ya se aviso: el segundo toque guarda
+  let signo = 0;                             // (W4.5) de que lado esta la diferencia: al cambiar de lado, la forma elegida se quita
   const c = clienteCampos(null), p = formaDePago('Forma de pago de la diferencia', false), dif = el('div', { class: 'franja azul', id: 'cambioDif' }), obs = textoLibre('Opcional'), op = operacion();
   const pintar = () => {
     vaciar(dif);
     if (!(r.hay() && l.hay())) { dif.appendChild(el('span', { text: 'Elige lo que regresa y lo que se lleva para ver la diferencia.' })); dif.className = 'franja azul'; ver(p.nodo, true); return; }
-    const x = N.cuentaCambio(r.paraCuenta(), l.paraCuenta()), d = x.diferencia;
+    const x = N.cuentaCambio(r.paraCuenta(), l.paraCuenta()), d = x.diferencia, sg = d > 0 ? 1 : d < 0 ? -1 : 0;
+    // (W4.5; David 12/12) una forma elegida para PAGAR no vale para DEVOLVER (ni al reves): al cambiar de lado se elige otra vez
+    if (sg !== signo) { if (!(signo === 0 && sg === 1)) p.limpiar(); signo = sg; avisado = null; }
     dif.className = 'franja ' + (d < 0 ? 'ambar' : 'azul');
     dif.appendChild(el('span', { text: 'Regresa ' + pesos(x.regresa) + ' · Se lleva ' + pesos(x.lleva) + ' · Diferencia: ' + pesos(Math.abs(d)) +
       (d > 0 ? ' (la paga la clienta)' : d < 0 ? ' A FAVOR de la clienta. La política es no devolver dinero: solo cambio. Que se lleve algo más; si de todos modos se le devuelve, elige cómo.' : ' (parejo: sin forma de pago)') }));
@@ -340,24 +363,26 @@ function fCambio() {
     p.nodo.querySelector('label').textContent = d < 0 ? 'Cómo se le devuelve la diferencia' : 'Forma de pago de la diferencia';
   };
   const r = ladoCambio('La prenda que regresa', true, 'Lo que pagó por pieza', () => pintar(), 'cambioRegresa'), l = ladoCambio('La que se lleva', false, '', () => pintar(), 'cambioLleva');
-  const armar = ctx => N.cambio(ctx, { devuelve: r.datos(), lleva: l.datos(), forma: p.valor().forma, cliente: c.datos(), nticket: resumenHoy().siguienteTicket, obs: obs.value });
+  const armar = ctx => N.cambio(ctx, { devuelve: r.datos(), lleva: l.datos(), forma: p.valor().forma, pagoExtra: p.extra(), cliente: c.datos(), nticket: resumenHoy().siguienteTicket, obs: obs.value });
+  const como = () => M.verPago(p.valor().forma).toLowerCase() + (p.valor().forma === 'Tarjeta regalo' && N.limpio(p.extra().folio) ? ', folio ' + N.limpio(p.extra().folio) : '');      // (W4.5) como se devuelve
   hoja('Cambio', [el('p', { class: 'pie', text: 'Pueden ser varias prendas de cada lado: «Añadir otra» guarda la que está puesta y deja sitio para la siguiente.' }),
     r.nodo, l.nodo, dif, c.nodo, p.nodo, campo('Observación', obs),
     acciones('Cambiar', async () => {
       const x = armar(ctxAhora());
-      if (x.ok && x.diferencia < 0 && avisado !== x.diferencia) {
-        avisado = x.diferencia;
-        enHoja('Queda un saldo a favor de la clienta de ' + pesos(-x.diferencia) + ' y la política es NO devolver dinero: solo cambio. Si de todos modos se le devuelve, toca otra vez.');
+      if (x.ok && x.diferencia < 0 && avisado !== x.diferencia + '|' + como()) {      // (W4.5) el aviso dice COMO se devuelve; si cambia, avisa otra vez
+        avisado = x.diferencia + '|' + como();
+        enHoja('Queda un saldo a favor de la clienta de ' + pesos(-x.diferencia) + ' y la política es NO devolver dinero: solo cambio. Si de todos modos se le devuelve (' + como() + '), toca otra vez.');
         return;
       }
-      await op(armar, y => 'Cambio guardado: ' + (y.diferencia > 0 ? 'la clienta pagó ' + pesos(y.diferencia) + ' de diferencia' : y.diferencia < 0 ? 'se le devolvieron ' + pesos(-y.diferencia) + ' a la clienta' : 'sin diferencia'));
+      const comoFue = como();
+      await op(armar, y => 'Cambio guardado: ' + (y.diferencia > 0 ? 'la clienta pagó ' + pesos(y.diferencia) + ' de diferencia' : y.diferencia < 0 ? 'se le devolvieron ' + pesos(-y.diferencia) + ' a la clienta (' + comoFue + ')' : 'sin diferencia'));
     })]);
   pintar();
 }
 function fDevolucion() {
   const r = lineaPrenda('La prenda que regresa', true, 'Lo que pagó por pieza'), p = formaDePago('Cómo se le devuelve el dinero', false), obs = textoLibre('Opcional'), op = operacion();
   hoja('Devolución (sin cambio)', [r.nodo, p.nodo, campo('Observación', obs),
-    acciones('Devolver', () => op(ctx => N.devolucion(ctx, { lineas: [r.datos()], forma: p.valor().forma, nticket: resumenHoy().siguienteTicket, obs: obs.value }),
+    acciones('Devolver', () => op(ctx => N.devolucion(ctx, { lineas: [r.datos()], forma: p.valor().forma, pagoExtra: p.extra(), nticket: resumenHoy().siguienteTicket, obs: obs.value }),
       x => 'Devolución guardada: ' + pesos(x.total)))]);
 }
 function fMover() {
@@ -513,7 +538,7 @@ function verTicket(id) {
   const t = resumenHoy().tickets.find(x => x.ticket === id); if (!t) return;
   const filas = t.lineas.map(l => el('div', { class: 'dato2' }, [
     el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') + (l.descuento ? ' (desc. ' + pesos(l.descuento) + ')' : '') +
-      (l.pago ? ' · ' + l.pago : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]));
+      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]));
   const puede = N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),
     acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);
