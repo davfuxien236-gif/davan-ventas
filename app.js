@@ -8,6 +8,8 @@ const BAJAR_CADA_MS = 15 * 60000, MIRAR_CADA_MS = 60000, DIAS_EN_MEMORIA = 45;
 // (W4b) EL PERFIL DEL SITIO. Esta linea la cambia tools/sitio.js al armar el sitio de la TIENDA (W2_PERFIL=tienda): alli no hay letrero y la
 // direccion del servidor es FIJA. Aqui, en el de pruebas: el letrero se ensena siempre y la direccion se escribe al preparar el aparato.
 const PERFIL = { letrero: 'PRUEBAS', servidor: '' };
+// (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
+const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
 const S = {
   cfg: null, meta: {}, cat: new Map(), arts: [], p6: {}, filas: [], vendedora: null,
   ticket: [], fijo: null,                         // el ticket en curso y, si se anade a uno de hoy, cual
@@ -193,7 +195,7 @@ function alCambiarPermisos() {
   if (!S.cfg) return;
   pintarCabecera();
   if (!$('velo').classList.contains('oculto') || S.ticket.length) return;
-  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCaja') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
+  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
   else if (vistaAbierta('vQuien')) ver($('quienGerencia'), !listaAqui() || invSePuede());
   else if (vistaAbierta('vInv') && !invSePuede() && ventaSePuede()) { if (S.vendedora) { verVista('vHoy'); pintarTodo(); } else elegirVendedora(); }
   else if (vistaAbierta('vInv')) pintarInv();
@@ -739,9 +741,15 @@ function pintarRes() {
     r.total ? (r.total > r.lista.length ? 'Se ven ' + r.lista.length + ' de ' + r.total + ': escribe más.' : r.total + ' artículo(s).') : 'Nada con eso en el catálogo de esta tablet.';
   $('exisPie').textContent = exisPie();                 // (W4) de cuando son las existencias que se ven
 }
+// (CAT) el catalogo con fotos es una pagina aparte: se abre en otra pestana y la venta se queda como estaba. Sin red no se intenta.
+function abrirCatalogo() {
+  if (navigator.onLine === false) { aviso('Sin internet: el catálogo no abre ahora.'); return; }
+  const a = document.createElement('a'); a.href = CATALOGO_URL; a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function verVista(id) {
-  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCaja', 'vInv'].forEach(v => ver($(v), v === id));      // (W4.5) vCaja: la caja, en su pestana
-  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCaja' || id === 'vInv';
+  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCat', 'vCaja', 'vInv'].forEach(v => ver($(v), v === id));      // (W4.5) vCaja: la caja, en su pestana
+  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCat' || id === 'vCaja' || id === 'vInv';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
   verPestanas();                                               // Inventario, solo con gerente en la lista, con la clave de gerencia o en modo prueba; la venta, si el aparato vende
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
@@ -1030,7 +1038,8 @@ async function iniciar() {
   $('cabVend').addEventListener('click', () => { if (!ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
   $('cabMandar').addEventListener('click', () => { mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
+  $('catAbrir').addEventListener('click', abrirCatalogo);      // (CAT)
   $('quienGerencia').addEventListener('click', invEntrar);
   invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
@@ -1041,7 +1050,7 @@ async function iniciar() {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
     if (S.cfg && S.permiso && S.permiso.estado !== 'OTRA' && S.permiso.estado !== 'RARO' && !S.pidiendo && !S.permisoT) pedirPermiso();      // (W4.0) por si la pregunta del permiso se quedo sin programar (lo que no se arregla preguntando, solo con su boton)
-    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCaja') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
+    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
     if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja'))) pintarTodo();     // paso la medianoche con la pantalla abierta
   }, MIRAR_CADA_MS);
   setInterval(() => { if (S.cfg && !document.hidden) bajar(); }, BAJAR_CADA_MS);
