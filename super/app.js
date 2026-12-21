@@ -462,6 +462,17 @@ function renovarPantalla() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.getRegistration().then(reg => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
 }
+// (SUP, 21/12) mirar si hay pantalla nueva, como mucho cada 'ms': en la supervision se mira tambien con «Actualizar», al volver y con su ritmo
+function renovarPantallaCada(ms) { if (Date.now() - (S.renovadaMs || 0) < ms) return; S.renovadaMs = Date.now(); renovarPantalla(); }
+// (21/12) que version sirve esta pantalla: se le pregunta al sw (uno de antes no contesta: no se dice nada)
+function pedirVersionSW() {
+  try {
+    const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (!c) return;
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => { S.swVersion = String(e.data || '').slice(0, 40); if (SOLO_VER && S.cfg) pintarTodo(); };
+    c.postMessage('version', [ch.port2]);
+  } catch (e) {}
+}
 
 // ------------------------------------------------------------------------------------- guardar una operacion
 // r: lo que devuelve el nucleo ({ ok, filas, texto }). Las filas entran todas o ninguna; el ticket en curso no se toca
@@ -766,6 +777,7 @@ function textoAlDia() {
 // Poner al dia: 'bajar' (si al aparato le faltan filas de hoy, trasBajar las trae con 'dia'); con el boton o al entrar, el dia se trae siempre.
 async function actualizarVer(aMano, traer) {
   if (!S.cfg || S.actualizando) return;
+  renovarPantallaCada(aMano ? 5000 : 60000);      // (21/12) «Actualizar» trae tambien la pantalla nueva, si la hay (se recarga sola)
   if (!enRed()) { if (aMano) aviso('Sin red: se ve lo último que se trajo'); pintarTodo(); return; }
   S.actualizando = true; pintarCabecera();
   const antes = S.meta.bajadoMs || 0, n0 = S.filas.length, t0 = Date.now();
@@ -808,6 +820,8 @@ function pintarVerCab(r) {
   c.appendChild(ts.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: 'Nadie ha marcado su entrada hoy.' }));
   c.appendChild(el('div', { class: 'al' }, [el('span', { class: 'pie', id: 'verAlDia', text: textoAlDia() }),
     el('button', { type: 'button', id: 'btnVerActualizar', text: S.actualizando ? 'Actualizando…' : 'Actualizar', disabled: S.actualizando ? true : null, onclick: () => actualizarVer(true) })]));
+  // (21/12) que version de la pantalla tiene este aparato (las ultimas letras del sello): para saber si ya tomo la nueva
+  if (S.swVersion) c.appendChild(el('div', { class: 'pie version', id: 'verVersion', text: 'Versión ' + S.swVersion.split('-').pop() + (S.versionNueva ? ' · hay una nueva: se pone sola' : '') }));
 }
 // las franjas de la supervision
 function franjasVer(franja) {
@@ -1111,7 +1125,12 @@ function elegirVendedora() {
 }
 function aplicarVersionNueva() {
   if (!S.versionNueva || S.ticket.length || S.flujo || !$('velo').classList.contains('oculto')) return;
-  try { if (sessionStorage.getItem('recargada') === '1') return; sessionStorage.setItem('recargada', '1'); } catch (e) {}
+  try {
+    if (SOLO_VER) {      // (21/12) la de ver toma cada version nueva (puede haber varias en un dia): una recarga por minuto como mucho
+      if (Date.now() - (Number(sessionStorage.getItem('recargadaMs')) || 0) < 60000) return;
+      sessionStorage.setItem('recargadaMs', String(Date.now()));
+    } else { if (sessionStorage.getItem('recargada') === '1') return; sessionStorage.setItem('recargada', '1'); }
+  } catch (e) {}
   location.reload();
 }
 // (W4b) el letrero del sitio (la franja de arriba del todo, con la cabecera pegada debajo) y, con la direccion fija, sin casilla para escribirla
@@ -1131,8 +1150,8 @@ async function iniciar() {
   if ('serviceWorker' in navigator && !window.__sinSW) {
     const habia = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js').then(reg => { if (navigator.onLine) reg.update().catch(() => {}); }).catch(() => {});
-    navigator.serviceWorker.ready.then(() => { S.sw = true; }).catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia) return; S.versionNueva = true; aplicarVersionNueva(); });
+    navigator.serviceWorker.ready.then(() => { S.sw = true; pedirVersionSW(); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { pedirVersionSW(); if (!habia) return; S.versionNueva = true; aplicarVersionNueva(); });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { S.persistente = !!p; }).catch(() => {});
   $('cfgGuardar').addEventListener('click', guardarConfig);
