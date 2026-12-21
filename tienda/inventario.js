@@ -630,7 +630,7 @@ async function invConsultar() {
   const sigue = N.invPorPreguntar(invDatos().movs, invK(), Date.now());
   if (sigue.length) S.invConsulta = setTimeout(invConsultar, invCadaMs(sigue));
 }
-async function invAlVolver() { if (S.cfg && invCred()) { await invAtarViejos(); invMandar(); invConsultar(); } }
+async function invAlVolver() { if (!SOLO_VER && S.cfg && invCred()) { await invAtarViejos(); invMandar(); invConsultar(); } }
 function invIniciar() {
   $('invEscanear').addEventListener('click', invEscanear);
   $('invCaja').addEventListener('input', invSugerir);

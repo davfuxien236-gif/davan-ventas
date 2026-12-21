@@ -8,6 +8,12 @@ const BAJAR_CADA_MS = 15 * 60000, MIRAR_CADA_MS = 60000, DIAS_EN_MEMORIA = 45;
 // (W4b) EL PERFIL DEL SITIO. Esta linea la cambia tools/sitio.js al armar el sitio de la TIENDA (W2_PERFIL=tienda): alli no hay letrero y la
 // direccion del servidor es FIJA. Aqui, en el de pruebas: el letrero se ensena siempre y la direccion se escribe al preparar el aparato.
 const PERFIL = { letrero: '', servidor: "https://script.google.com/macros/s/AKfycbwaAb2-BUkqxjeQ86SAiO0GI1rFAZTYgxOWioTeoS4FivL2CqRBiq10Pjb-2hyzoIm8/exec" };
+// (SUP) LA PANTALLA DE SUPERVISION (PERFIL.ver; la arma tools/sitio.js con W2_PERFIL=super). Es esta misma pantalla, SOLO PARA VER lo del dia
+// de la tienda: los tickets y la caja. No tiene vendedora, no crea ni manda filas (guardar y mandar no hacen nada) y solo llama a 'alta',
+// 'bajar' y 'dia'. Se pone al dia al abrirla, al volver a ella (si paso mas de VER_AL_VOLVER_MS), con su boton y cada VER_CADA_MS mientras
+// esta a la vista. (21/12) Cada llamada deja una linea en el REGISTRO del LIBRO de la tienda: por eso 5 min y no 2 (Cowork), y por eso aqui
+// no corre ademas el 'bajar' de cada BAJAR_CADA_MS de la pantalla de venta.
+const SOLO_VER = !!PERFIL.ver, VER_CADA_MS = 300000, VER_AL_VOLVER_MS = 60000;
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
 const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
 const S = {
@@ -180,20 +186,21 @@ function listaAqui() { return enLista() ? (S.meta.lista || { venta: true, gerent
 function ventaSePuede() { const l = listaAqui(); return !l || l.venta !== false; }
 // Inventario se ofrece: en modo lista, en el aparato al que David le puso gerente; si no, en uno con la clave de gerencia o, en modo
 // prueba, en cualquiera
-function invSePuede() { const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
+function invSePuede() { if (SOLO_VER) return false; const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
 function verPestanas() {
   const v = ventaSePuede();
-  document.querySelectorAll('#pestanas button').forEach(b => ver(b, b.getAttribute('data-v') === 'vInv' ? invSePuede() : v));
+  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja') : d === 'vInv' ? invSePuede() : v); });
 }
 const vistaAbierta = id => !$(id).classList.contains('oculto');
 // un aparato sin permiso de venta (el celular de una gerente) abre en Inventario
-function soloInventario() { verVista('vInv'); pintarCabecera(); pintarFranjas(); invAlVolver(); }
+function soloInventario() { if (SOLO_VER) { entrarAVer(); return; } verVista('vInv'); pintarCabecera(); pintarFranjas(); invAlVolver(); }
 // lo que se ve cambia con los permisos: las pestanas, las franjas y, si el aparato deja de vender (o de llevar inventario), la vista.
 // No se quita de delante una hoja abierta ni un ticket a medias: eso se mira otra vez cada minuto.
 function alCambiarPermisos() {
   pintarFranjas(); verPestanas();
   if (!S.cfg) return;
   pintarCabecera();
+  if (SOLO_VER) return;      // (SUP) la supervision no cambia de vista con los permisos
   if (!$('velo').classList.contains('oculto') || S.ticket.length) return;
   if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
   else if (vistaAbierta('vQuien')) ver($('quienGerencia'), !listaAqui() || invSePuede());
@@ -277,7 +284,7 @@ function quitarPermiso() {
 function bajarYa(n) { if (S.bajando && n < 20) { setTimeout(() => bajarYa(n + 1), 500); return; } bajar(); }
 function textoPermiso(pm, pend) {
   const cod = S.cfg.dispositivo;
-  const guardado = pend ? ' Lo vendido se queda guardado aquí (' + pend + ' por mandar) y sale solo cuando lo apruebe.' : ' Lo que se venda se queda guardado aquí y sale solo cuando lo apruebe.';
+  const guardado = SOLO_VER ? '' : pend ? ' Lo vendido se queda guardado aquí (' + pend + ' por mandar) y sale solo cuando lo apruebe.' : ' Lo que se venda se queda guardado aquí y sale solo cuando lo apruebe.';
   if (pm.estado === 'PENDIENTE') return ['ambar', 'Este aparato espera el permiso de David. Dile este código: ' + cod + '.' + guardado];
   if (pm.estado === 'FALTA') return ['ambar', 'David ya aprobó este aparato (' + cod + '), pero falta que le marque Venta o le ponga un Gerente en su lista.' + guardado];
   if (pm.estado === 'CERRADAS') return ['ambar', 'Las altas de ' + S.cfg.tienda + ' están cerradas. Pide a David que las abra en su lista: este aparato (' + cod + ') pide su permiso solo en cuanto las abra.' + guardado];   // (W4.1)
@@ -291,6 +298,7 @@ function textoPermiso(pm, pend) {
 // 'subir' solo cuando hay filas por mandar; la tanda, de 50; lo repetido cuenta como mandado; con 'clave' o 'aparato'
 // deja de reintentar sola hasta que alguien haga algo.
 async function mandar(aMano) {
+  if (SOLO_VER) return;      // (SUP) la supervision no manda nada: no tiene filas suyas
   if (S.enviando || !S.cfg || S.mundoMalo) return;      // (W4.4) a un servidor que no es el de este sitio no se le manda nada
   if (S.parado && !aMano) return;
   S.enviando = true; clearTimeout(S.reintento);
@@ -454,11 +462,23 @@ function renovarPantalla() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.getRegistration().then(reg => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
 }
+// (SUP, 21/12) mirar si hay pantalla nueva, como mucho cada 'ms': en la supervision se mira tambien con «Actualizar», al volver y con su ritmo
+function renovarPantallaCada(ms) { if (Date.now() - (S.renovadaMs || 0) < ms) return; S.renovadaMs = Date.now(); renovarPantalla(); }
+// (21/12) que version sirve esta pantalla: se le pregunta al sw (uno de antes no contesta: no se dice nada)
+function pedirVersionSW() {
+  try {
+    const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (!c) return;
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => { S.swVersion = String(e.data || '').slice(0, 40); if (SOLO_VER && S.cfg) pintarTodo(); };
+    c.postMessage('version', [ch.port2]);
+  } catch (e) {}
+}
 
 // ------------------------------------------------------------------------------------- guardar una operacion
 // r: lo que devuelve el nucleo ({ ok, filas, texto }). Las filas entran todas o ninguna; el ticket en curso no se toca
 // hasta que el guardado acaba bien. Devuelve true si quedo guardada.
 async function guardar(r, ctx) {
+  if (SOLO_VER) return false;      // (SUP) la supervision no guarda nada
   if (!r.ok) return false;
   const filas = r.filas.map(f => Object.assign({}, f, { estado: 'pendiente', creadoMs: ctx.ms }, f.folio ? { conFolio: 1 } : {}));
   const ult = Math.max(S.meta.ultimoMs || 0, ctx.ms);
@@ -486,15 +506,15 @@ function pintarCabecera() {
   if (!S.cfg) return;
   $('cabTienda').textContent = tiendaInfo().nombre || S.cfg.tienda;
   const tv = S.vendedora ? turnoDe(S.vendedora.nombre) : null;
-  $('cabVend').textContent = !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
-  $('cabFecha').textContent = fechaBonita(hoy()) + (marca() ? ' · tablet ' + marca() : '');
+  $('cabVend').textContent = SOLO_VER ? textoVendVer() : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
+  $('cabFecha').textContent = fechaBonita(hoy()) + (marca() && !SOLO_VER ? ' · tablet ' + marca() : '');
   const con = enRed();
   $('red').textContent = con ? 'con red' : 'SIN RED: se vende igual';
   $('redPunto').classList.toggle('sin', !con);
   // (W4.5; David 12/12) con todo mandado no hay numero que leer: 'Todo mandado'; si hay algo guardado sin mandar, 'Por mandar: N'
   const porM = S.filas.filter(f => f.estado === 'pendiente').length;
-  $('cabMandarTxt').textContent = porM ? 'Por mandar: ' : 'Todo mandado';
-  $('pendientes').textContent = porM ? String(porM) : '';
+  $('cabMandarTxt').textContent = SOLO_VER ? (S.actualizando ? 'Actualizando…' : 'Actualizar') : porM ? 'Por mandar: ' : 'Todo mandado';
+  $('pendientes').textContent = SOLO_VER ? '' : porM ? String(porM) : '';
   $('cabMandar').setAttribute('data-n', String(porM));
 }
 function pintarFranjas() {
@@ -502,6 +522,7 @@ function pintarFranjas() {
   const franja = (color, t, boton) => caja.appendChild(el('div', { class: 'franja ' + color, role: color === 'roja' ? 'alert' : null }, [el('span', { text: t }), boton || null]));
   if (S.grave) franja('roja', S.grave);
   if (!S.cfg) return;
+  if (SOLO_VER) { franjasVer(franja); return; }      // (SUP) las de la supervision: nada de vender, de turno ni de caja por abrir
   if (S.meta.sinClaves) franja('ambar', 'MODO PRUEBA: este servidor no pide claves. Es solo para probar.');      // (W3.2)
   const pend = S.filas.filter(f => f.estado === 'pendiente').length, mal = S.filas.filter(f => f.estado === 'rechazada');
   const probar = () => el('button', { type: 'button', text: 'Probar otra vez', onclick: () => { mandar(true); bajar(true); } });
@@ -647,6 +668,22 @@ function elegirTicketParaAnadir() {
 }
 
 // ------------------------------------------------------------------------------------------- lo de hoy y la caja
+// (David, 21/12) LAS MARCAS DE LO DE HOY (en todas las pantallas) Y LOS CODIGOS (solo en la supervision). De una linea: su codigo y si se vendio SIN CODIGO. La marca de la venta sin
+// codigo es la del contrato (v3, 5 i): sus notas empiezan por 'proveedor: '; y tambien cuenta una prenda que sale (venta, apartado, lo que
+// se lleva en un cambio) con el codigo vacio. Si la vendedora escribio el codigo de la etiqueta, se ensena como escrito.
+function codigoVer(l) {
+  const cod = String(l.codigo || '').trim(), sale = l.tipo === M.TIPO.VENTA || l.tipo === M.TIPO.APARTADO || l.tipo === M.TIPO.CAMBIO_LLEVA;
+  return { cod, sin: sale && (/^proveedor: /.test(String(l.notas || '')) || !cod) };
+}
+// de un ticket: sus codigos de catalogo, sin repetir (cuatro como mucho, y cuantos mas), y si alguna linea va sin codigo
+function codigosVer(t) {
+  const cods = []; let sin = false;
+  t.lineas.forEach(l => { const c = codigoVer(l); if (c.sin) sin = true; else if (c.cod && cods.indexOf(c.cod) < 0) cods.push(c.cod); });
+  return { texto: cods.slice(0, 4).join(', ') + (cods.length > 4 ? ' +' + (cods.length - 4) : ''), sin };
+}
+// (SUP; David, 21/12) cuanto descuento lleva un ticket entre todas sus lineas (0 si no lleva): en la lista, a la pura vista, solo la marca
+// 'DESCUENTO'; de que fue (en que pieza, de que precio y cuanto) se ve al abrir el ticket.
+function descuentoVer(t) { let d = 0; t.lineas.forEach(l => { const x = Number(l.descuento) || 0; if (x > 0) d += x; }); return d; }
 function queEs(t) {
   const l0 = t.lineas[0], mas = t.lineas.filter(l => l.tipo !== M.TIPO.PAGO && l.tipo !== M.TIPO.ABONO).length - 1;
   const nombre = l0.prenda || (l0.tipo === M.TIPO.ABONO ? 'Abono ' + l0.folio : l0.tipo);
@@ -671,15 +708,19 @@ function pintarHoy() {
     }
     const t = x.t;
     const mal = t.lineas.some(l => l.estado === 'rechazada'), provs = N.proveedoresDe(t.lineas, S.cat);
+    const cv = codigosVer(t);      // (David, 21/12) las marcas SIN CODIGO y DESCUENTO van en todas las pantallas (15:35: tambien en la de venta); los codigos, solo en la supervision
     const deQuien = provs.length ? el('span', { class: 'provs' }, provs.slice(0, 3).map(chipProv).concat(provs.length > 3 ? ['+' + (provs.length - 3)] : [])) : null;
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
-      el('span', { class: 'abajo' }, [(t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
+      el('span', { class: 'abajo' }, [cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
+        SOLO_VER && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
+        (t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
         el('span', { class: 'marca ' + (t.deFuera ? 'fuera' : mal ? 'mal' : t.pendientes ? 'pend' : 'env'), text: t.deFuera ? 'de la otra tablet' : mal ? 'no aceptado' : t.pendientes ? 'por mandar' : 'mandado' }),
         deQuien])])]));
   });
   const deOtra = r.tickets.filter(t => t.deFuera).length;
+  if (SOLO_VER) { $('hoyPie').textContent = r.tickets.length ? '' : 'Todavía no hay ningún ticket hoy.'; pintarVerCab(r); pintarCaja(r); return; }
   $('hoyPie').textContent = !r.tickets.length ? 'Todavía no hay nada hoy en esta tablet.' :
     deOtra ? r.tickets.length + ' ticket(s) hoy: ' + (r.tickets.length - deOtra) + ' de esta tablet y ' + deOtra + ' de la otra' : r.tickets.length + ' ticket(s) hoy en esta tablet';
   pintarCaja(r);
@@ -688,7 +729,7 @@ function pintarCaja(r) {
   const c = (r || resumenHoy()).caja, caja = $('cajaVista'); vaciar(caja);
   const ec = cajaHoy(), a = arqueoHoy(''), otra = hayOtraTablet(), dt = S.meta.diaTraido;
   const dato = (x, y, fuerte) => caja.appendChild(el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: x }), el('span', { text: y })]));
-  if (ec.abierta) dato('Inicio de caja (' + ec.inicio.hora.slice(0, 5) + (ec.inicio.aqui ? '' : ', la abrió la otra tablet') + ')', pesos(ec.inicio.monto));
+  if (ec.abierta) dato('Inicio de caja (' + ec.inicio.hora.slice(0, 5) + (ec.inicio.aqui || SOLO_VER ? '' : ', la abrió la otra tablet') + ')', pesos(ec.inicio.monto));
   M.FORMAS_COBRO.forEach(f => { if (c.cobrado[f]) dato('Cobrado con ' + M.verPago(f).toLowerCase(), pesos(c.cobrado[f])); });
   if (c.entradas) dato('Entradas de efectivo', pesos(c.entradas));
   if (c.salidas) dato('Salidas de efectivo', pesos(c.salidas));
@@ -699,17 +740,18 @@ function pintarCaja(r) {
     const dif = M.red2(ec.fin.monto - a.esperado);
     dato(Math.abs(dif) < 0.01 ? 'Cuadra' : dif < 0 ? 'Faltan' : 'Sobran', Math.abs(dif) < 0.01 ? '✓' : pesos(Math.abs(dif)), true);
   }
-  caja.appendChild(el('div', { class: 'pie', id: 'cajaPie', text: !otra ? 'Lo de esta tablet.' :
+  caja.appendChild(el('div', { class: 'pie', id: 'cajaPie', text: SOLO_VER ? (ec.abierta ? '' : 'La caja de hoy no se ha abierto. ') + textoAlDia() : !otra ? 'Lo de esta tablet.' :
     (dt && dt.dia === hoy() ? 'Con lo de la otra tablet hasta las ' + String(dt.hora || '').slice(11, 16) + (dt.truncada ? ' (hay más de 400 filas hoy: puede faltar algo)' : '') + '.' :
       'Hay otra tablet con filas de hoy: aquí todavía no está lo suyo.') }));
   const movs = N.movimientosCaja(S.filas, hoy());      // (W3.6) el inicio, las entradas y salidas de efectivo y el cierre, en su orden
   if (movs.length) {
     caja.appendChild(el('div', { class: 'pie', style: 'margin-top:10px', text: 'Movimientos de la caja' }));
     caja.appendChild(el('ul', { class: 'elegir', id: 'cajaMovs' }, movs.map(x => el('li', { 'data-q': x.que }, [el('div', { class: 'dato2' }, [
-      el('span', { text: x.hora.slice(0, 5) + ' · ' + x.que + (x.notas ? ': ' + x.notas : '') + ' · ' + x.vendedora + (x.deFuera ? ' (la otra tablet)' : '') }),
+      el('span', { text: x.hora.slice(0, 5) + ' · ' + x.que + (x.notas ? ': ' + x.notas : '') + ' · ' + x.vendedora + (x.deFuera && !SOLO_VER ? ' (la otra tablet)' : '') }),
       el('span', { text: (x.signo < 0 ? '− ' : '') + pesos(x.monto) })])]))));
   }
   const bot = el('div', { class: 'acciones', id: 'cajaBotones' });
+  if (SOLO_VER) { bot.appendChild(el('button', { type: 'button', id: 'btnVerActualizarCaja', text: 'Actualizar', onclick: () => actualizarVer(true) })); caja.appendChild(bot); return; }
   if (!ec.abierta) bot.appendChild(el('button', { type: 'button', class: 'primario', id: 'btnAbrirCaja', text: 'Abrir la caja', onclick: abrirCaja }));
   else bot.appendChild(el('button', { type: 'button', id: 'btnCerrarCaja', text: ec.cerrada ? 'Corregir el cierre' : 'Cerrar la caja', onclick: cerrarCaja }));
   bot.appendChild(el('button', { type: 'button', id: 'btnEfectivo', text: 'Entrada o salida de efectivo', onclick: fEfectivo }));      // (W4.5; David 12/12) estaba en MAS
@@ -721,6 +763,86 @@ function pintarCaja(r) {
 }
 
 function pintarTodo() { S.diaPintado = hoy(); pintarCabecera(); pintarFranjas(); pintarTicket(); pintarHoy(); }
+
+// ------------------------------------------------------------------------------------------- (SUP) la supervision
+// Entrar: lo de hoy, sin elegir vendedora; y se trae el dia.
+function entrarAVer() { document.body.classList.add('soloVer'); verVista('vHoy'); pintarTodo(); actualizarVer(false, true); }
+// hasta cuando esta al dia lo que se ve: la ultima vez que el servidor contesto a 'bajar' (dice cuantas filas lleva el dia; si faltaba alguna, se trajo)
+function textoAlDia() {
+  const ms = S.meta.bajadoMs || 0, dt = S.meta.diaTraido;
+  if (!ms) return 'Todavía no se ha podido preguntar al servidor.';
+  const f = N.fechaMx(ms);
+  return 'Al día hasta las ' + f.hora.slice(0, 5) + (f.dia !== hoy() ? ' del ' + fechaBonita(f.dia) : '') + (dt && dt.dia === hoy() && dt.truncada ? ' (hay más de 400 filas hoy: puede faltar algo)' : '') + '.';
+}
+// Poner al dia: 'bajar' (si al aparato le faltan filas de hoy, trasBajar las trae con 'dia'); con el boton o al entrar, el dia se trae siempre.
+async function actualizarVer(aMano, traer) {
+  if (!S.cfg || S.actualizando) return;
+  renovarPantallaCada(aMano ? 5000 : 60000);      // (21/12) «Actualizar» trae tambien la pantalla nueva, si la hay (se recarga sola)
+  if (!enRed()) { if (aMano) aviso('Sin red: se ve lo último que se trajo'); pintarTodo(); return; }
+  S.actualizando = true; pintarCabecera();
+  const antes = S.meta.bajadoMs || 0, n0 = S.filas.length, t0 = Date.now();
+  try {
+    await bajar(false);
+    // con el boton o al entrar el dia se trae siempre, salvo que 'bajar' ya lo acabe de traer (le faltaban filas)
+    if ((aMano || traer) && !S.permiso && !S.mundoMalo && !(S.parado && S.error) && !(((S.meta.diaTraido || {}).ms || 0) >= t0)) await traerDia();
+  } catch (e) {}
+  finally {
+    S.actualizando = false; pintarTodo();
+    if (aMano) aviso((S.meta.bajadoMs || 0) > antes ? (S.filas.length > n0 ? 'Actualizado: ' + (S.filas.length - n0) + ' fila(s) nuevas' : 'Ya estaba al día') : 'No se pudo actualizar ahora');
+  }
+}
+// quien esta en la tienda: de las marcas de turno que el telefono ha traido (las de hoy, y un turno que quedo abierto de otro dia)
+function turnosVer() {
+  const nombres = []; S.filas.forEach(f => { if (f.clase === 'TURNO' && f.vendedora && nombres.indexOf(f.vendedora) < 0) nombres.push(f.vendedora); });
+  return nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()));
+}
+// (David, 21/12) en la cabecera, al lado de la tienda: LA VENDEDORA QUE ESTA EN TURNO AHORA (si son dos, las dos; en pausa, lo dice). Si ya
+// no hay nadie, la ultima que salio hoy y a que hora. Si el telefono todavia no sabe como va el dia (no ha podido preguntar hoy), nada.
+function textoVendVer() {
+  const ts = turnosVer(), dentro = ts.filter(x => x.e.estado !== 'fuera');
+  if (dentro.length) return dentro.map(x => x.n + (x.e.estado === 'pausa' ? ' (en pausa)' : '')).join(' y ');
+  if (ts.length) { const u = ts.slice().sort((a, b) => (a.e.hora < b.e.hora ? -1 : a.e.hora > b.e.hora ? 1 : 0)).pop(); return u.n + ' · salió ' + u.e.hora.slice(0, 5); }
+  const ms = S.meta.bajadoMs || 0, alDia = !!ms && N.fechaMx(ms).dia === hoy() && !N.otrosDeHoy(vivoHoy(), S.filas, S.cfg.dispositivo, marca()).faltan;
+  return alDia ? 'Sin vendedora en turno' : '';
+}
+// el resumen de arriba: cuantos tickets, la venta neta, la caja y quien esta en turno
+function pintarVerCab(r) {
+  const c = $('verCab'); vaciar(c); ver(c, true);
+  const ec = cajaHoy(), a = arqueoHoy(''), vivos = r.tickets.filter(t => !t.anulado).length, anulados = r.tickets.length - vivos;
+  const num = (v, t) => el('div', { class: 'num' }, [el('b', { text: v }), el('span', { text: t })]);
+  c.appendChild(el('div', { class: 'nums' }, [
+    num(String(vivos), 'ticket(s)' + (anulados ? ' · ' + anulados + ' anulado(s)' : '')),
+    num(pesos(r.caja.netoTotal), 'venta neta del día'),
+    num(ec.abierta ? pesos(a.esperado) : '—', ec.cerrada ? 'efectivo esperado · caja cerrada ' + ec.fin.hora.slice(0, 5) : ec.abierta ? 'efectivo que debe haber' : 'caja sin abrir')]));
+  // quien esta en turno (David, 21/12: el nombre de la vendedora, bien a la vista): el nombre en negrita y desde cuando
+  const ts = turnosVer(), linea = [];
+  ts.forEach((x, i) => { if (i) linea.push(el('span', { text: ' · ' })); linea.push(el('b', { text: x.n })); linea.push(el('span', { text: ': ' + textoTurno(x.e) })); });
+  c.appendChild(ts.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: 'Nadie ha marcado su entrada hoy.' }));
+  c.appendChild(el('div', { class: 'al' }, [el('span', { class: 'pie', id: 'verAlDia', text: textoAlDia() }),
+    el('button', { type: 'button', id: 'btnVerActualizar', text: S.actualizando ? 'Actualizando…' : 'Actualizar', disabled: S.actualizando ? true : null, onclick: () => actualizarVer(true) })]));
+  // (21/12) que version de la pantalla tiene este aparato (las ultimas letras del sello): para saber si ya tomo la nueva
+  if (S.swVersion) c.appendChild(el('div', { class: 'pie version', id: 'verVersion', text: 'Versión ' + S.swVersion.split('-').pop() + (S.versionNueva ? ' · hay una nueva: se pone sola' : '') }));
+}
+// las franjas de la supervision
+function franjasVer(franja) {
+  if (S.meta.sinClaves) franja('ambar', 'MODO PRUEBA: este servidor no pide claves. Es solo para probar.');
+  const otraVez = () => el('button', { type: 'button', id: 'verOtraVez', text: 'Probar otra vez', onclick: () => actualizarVer(true) });
+  if (S.mundoMalo) franja('roja', textoMundo(S.mundoMalo) + ' Avisa a David.', otraVez());
+  else if (S.permiso) { const tp = textoPermiso(S.permiso, 0); franja(tp[0], tp[1], el('button', { type: 'button', id: 'permisoYa', text: 'Preguntar ahora', onclick: () => pedirPermiso(true) })); }
+  else if (S.error === 'tienda') franja('roja', 'En la lista de David este aparato está en ' + (S.tiendaLista || 'otra tienda') + ', y aquí está preparado para ' + S.cfg.tienda + '. Avisa a David.', otraVez());
+  else if (S.error === 'aparato' && S.aparatoDetalle === 'secreto') franja('roja', textoPermiso({ estado: 'OTRA' }, 0)[1], otraVez());
+  else if (S.error === 'aparato') franja('roja', 'David bloqueó este aparato: ya no puede ver lo de la tienda. Avisa a David.', otraVez());
+  else if (S.error === 'clave') franja('roja', 'La clave de la tienda no vale. Avisa a gerencia.', el('button', { type: 'button', text: 'Escribir la clave', onclick: escribirClave }));
+  else if (S.parado && S.error) franja('roja', 'El servidor no acepta este aparato (' + S.error + '). Avisa a David.', otraVez());
+  if (S.sinDia) franja('roja', 'Este servidor no da las filas del día: aquí no se puede ver lo de la tienda. Avisa a David.');
+  else if (listaAqui() && listaAqui().venta === false) franja('ambar', 'En la lista de David este aparato no tiene marcada Venta: así puede que no lleguen las ventas del día. Avisa a David.');
+  if (!enRed()) franja('ambar', 'Sin red: se ve lo último que se trajo. ' + textoAlDia());
+  if (S.versionVieja) franja('azul', 'Hay una versión nueva de esta pantalla: se renueva sola al abrirla con red.');
+  if (S.desfase !== null && Math.abs(S.desfase) > 5) {
+    const d = Math.abs(S.desfase), cuanto = d < 90 ? d + ' min' : d < 2880 ? Math.round(d / 60) + ' h' : Math.round(d / 1440) + ' días';
+    franja('ambar', 'Mira la fecha y la hora de este aparato: va ' + cuanto + ' ' + (S.desfase > 0 ? 'por delante' : 'por detrás') + ' de la hora del servidor. Lo de hoy puede salir en otro día.');
+  }
+}
 
 // ------------------------------------------------------------------------------------------------- la vista Buscar
 function llenarFiltros() {
@@ -987,6 +1109,7 @@ async function dejarEspera() {
   verVista('vConfig');
 }
 function elegirVendedora() {
+  if (SOLO_VER) { entrarAVer(); return; }      // (SUP) en la supervision no hay vendedora
   if (!ventaSePuede()) { soloInventario(); return; }      // (W4.0) un aparato solo de inventario no vende
   ver($('quienGerencia'), !listaAqui() || invSePuede());   // en modo lista, 'Gerencia: inventario' solo si David le puso gerente
   const caja = $('quienLista'); vaciar(caja);
@@ -1002,7 +1125,12 @@ function elegirVendedora() {
 }
 function aplicarVersionNueva() {
   if (!S.versionNueva || S.ticket.length || S.flujo || !$('velo').classList.contains('oculto')) return;
-  try { if (sessionStorage.getItem('recargada') === '1') return; sessionStorage.setItem('recargada', '1'); } catch (e) {}
+  try {
+    if (SOLO_VER) {      // (21/12) la de ver toma cada version nueva (puede haber varias en un dia): una recarga por minuto como mucho
+      if (Date.now() - (Number(sessionStorage.getItem('recargadaMs')) || 0) < 60000) return;
+      sessionStorage.setItem('recargadaMs', String(Date.now()));
+    } else { if (sessionStorage.getItem('recargada') === '1') return; sessionStorage.setItem('recargada', '1'); }
+  } catch (e) {}
   location.reload();
 }
 // (W4b) el letrero del sitio (la franja de arriba del todo, con la cabecera pegada debajo) y, con la direccion fija, sin casilla para escribirla
@@ -1022,8 +1150,8 @@ async function iniciar() {
   if ('serviceWorker' in navigator && !window.__sinSW) {
     const habia = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js').then(reg => { if (navigator.onLine) reg.update().catch(() => {}); }).catch(() => {});
-    navigator.serviceWorker.ready.then(() => { S.sw = true; }).catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia) return; S.versionNueva = true; aplicarVersionNueva(); });
+    navigator.serviceWorker.ready.then(() => { S.sw = true; pedirVersionSW(); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { pedirVersionSW(); if (!habia) return; S.versionNueva = true; aplicarVersionNueva(); });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { S.persistente = !!p; }).catch(() => {});
   $('cfgGuardar').addEventListener('click', guardarConfig);
@@ -1035,17 +1163,17 @@ async function iniciar() {
   $('camCerrar').addEventListener('click', cerrarCamara);
   $('btnMas').addEventListener('click', abrirMas);
   $('btnCobrar').addEventListener('click', abrirCobrar);
-  $('cabVend').addEventListener('click', () => { if (!ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
-  $('cabMandar').addEventListener('click', () => { mandar(true); bajar(true); });
+  $('cabVend').addEventListener('click', () => { if (SOLO_VER || !ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
+  $('cabMandar').addEventListener('click', () => { if (SOLO_VER) { actualizarVer(true); return; } mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (SOLO_VER) { if (v === 'vHoy' || v === 'vCaja') { verVista(v); pintarTodo(); } return; } if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
   $('catAbrir').addEventListener('click', abrirCatalogo);      // (CAT)
   $('quienGerencia').addEventListener('click', invEntrar);
   invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
   window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); invAlVolver(); if (S.espera) preguntarEspera(false); if (S.permiso) pedirPermiso(); });
   window.addEventListener('offline', pintarCabecera);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { if (S.espera) preguntarEspera(false); if (!S.cfg) return; pintarTodo(); mandar(); if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); if (S.permiso) pedirPermiso(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { if (S.espera) preguntarEspera(false); if (!S.cfg) return; pintarTodo(); mandar(); if (SOLO_VER) { if (Date.now() - (S.meta.bajadoMs || 0) > (window.__verAlVolverMs || VER_AL_VOLVER_MS)) actualizarVer(false); } else if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); if (S.permiso) pedirPermiso(); } });
   setInterval(() => {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
@@ -1053,7 +1181,12 @@ async function iniciar() {
     if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
     if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja'))) pintarTodo();     // paso la medianoche con la pantalla abierta
   }, MIRAR_CADA_MS);
-  setInterval(() => { if (S.cfg && !document.hidden) bajar(); }, BAJAR_CADA_MS);
+  setInterval(() => { if (S.cfg && !document.hidden && !SOLO_VER) bajar(); }, BAJAR_CADA_MS);      // (SUP) la de ver lleva su propio ritmo (abajo)
+  if (SOLO_VER) {      // (SUP)
+    document.body.classList.add('soloVer');
+    $('vConfig').querySelector('h1').textContent = 'Preparar este aparato para ver';
+    setInterval(() => { if (S.cfg && !document.hidden && !S.permiso && !S.espera) actualizarVer(false); }, window.__verCadaMs || VER_CADA_MS);
+  }
   pintarPerfil();      // (W4b)
   try { await cargar(); }
   catch (e) {
@@ -1075,7 +1208,7 @@ async function iniciar() {
 }
 // Para las simulaciones (no cambia nada de la pantalla):
 window.__estado = () => ({
-  perfil: PERFIL.letrero, servidorFijo: !!PERFIL.servidor, url: S.cfg ? S.cfg.url : '',      // (W4b)
+  perfil: PERFIL.letrero, servidorFijo: !!PERFIL.servidor, url: S.cfg ? S.cfg.url : '', soloVer: SOLO_VER, sinDia: !!S.sinDia,      // (W4b) (SUP)
   cfg: S.cfg && { tienda: S.cfg.tienda, dispositivo: S.cfg.dispositivo }, marca: marca(), vendedora: S.vendedora && S.vendedora.nombre,
   pend: S.filas.filter(f => f.estado === 'pendiente').length, enviadas: S.filas.filter(f => f.estado === 'enviada' && !f.deFuera).length,
   rechazadas: S.filas.filter(f => f.estado === 'rechazada').length, total: S.filas.filter(f => !f.deFuera).length, sello: S.meta.sello, catalogoN: S.meta.catalogoN,
