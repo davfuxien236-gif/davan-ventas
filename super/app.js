@@ -495,7 +495,7 @@ function pintarCabecera() {
   if (!S.cfg) return;
   $('cabTienda').textContent = tiendaInfo().nombre || S.cfg.tienda;
   const tv = S.vendedora ? turnoDe(S.vendedora.nombre) : null;
-  $('cabVend').textContent = SOLO_VER ? 'Solo ver' : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
+  $('cabVend').textContent = SOLO_VER ? textoVendVer() : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
   $('cabFecha').textContent = fechaBonita(hoy()) + (marca() && !SOLO_VER ? ' · tablet ' + marca() : '');
   const con = enRed();
   $('red').textContent = con ? 'con red' : 'SIN RED: se vende igual';
@@ -760,6 +760,20 @@ async function actualizarVer(aMano, traer) {
     if (aMano) aviso((S.meta.bajadoMs || 0) > antes ? (S.filas.length > n0 ? 'Actualizado: ' + (S.filas.length - n0) + ' fila(s) nuevas' : 'Ya estaba al día') : 'No se pudo actualizar ahora');
   }
 }
+// quien esta en la tienda: de las marcas de turno que el telefono ha traido (las de hoy, y un turno que quedo abierto de otro dia)
+function turnosVer() {
+  const nombres = []; S.filas.forEach(f => { if (f.clase === 'TURNO' && f.vendedora && nombres.indexOf(f.vendedora) < 0) nombres.push(f.vendedora); });
+  return nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()));
+}
+// (David, 21/12) en la cabecera, al lado de la tienda: LA VENDEDORA QUE ESTA EN TURNO AHORA (si son dos, las dos; en pausa, lo dice). Si ya
+// no hay nadie, la ultima que salio hoy y a que hora. Si el telefono todavia no sabe como va el dia (no ha podido preguntar hoy), nada.
+function textoVendVer() {
+  const ts = turnosVer(), dentro = ts.filter(x => x.e.estado !== 'fuera');
+  if (dentro.length) return dentro.map(x => x.n + (x.e.estado === 'pausa' ? ' (en pausa)' : '')).join(' y ');
+  if (ts.length) { const u = ts.slice().sort((a, b) => (a.e.hora < b.e.hora ? -1 : a.e.hora > b.e.hora ? 1 : 0)).pop(); return u.n + ' · salió ' + u.e.hora.slice(0, 5); }
+  const ms = S.meta.bajadoMs || 0, alDia = !!ms && N.fechaMx(ms).dia === hoy() && !N.otrosDeHoy(vivoHoy(), S.filas, S.cfg.dispositivo, marca()).faltan;
+  return alDia ? 'Sin vendedora en turno' : '';
+}
 // el resumen de arriba: cuantos tickets, la venta neta, la caja y quien esta en turno
 function pintarVerCab(r) {
   const c = $('verCab'); vaciar(c); ver(c, true);
@@ -769,10 +783,10 @@ function pintarVerCab(r) {
     num(String(vivos), 'ticket(s)' + (anulados ? ' · ' + anulados + ' anulado(s)' : '')),
     num(pesos(r.caja.netoTotal), 'venta neta del día'),
     num(ec.abierta ? pesos(a.esperado) : '—', ec.cerrada ? 'efectivo esperado · caja cerrada ' + ec.fin.hora.slice(0, 5) : ec.abierta ? 'efectivo que debe haber' : 'caja sin abrir')]));
-  // quien esta en turno: de las marcas de hoy (y de un turno que quedo abierto de otro dia)
-  const nombres = []; S.filas.forEach(f => { if (f.clase === 'TURNO' && f.vendedora && nombres.indexOf(f.vendedora) < 0) nombres.push(f.vendedora); });
-  const ts = nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()));
-  c.appendChild(el('div', { class: 'pie turno', id: 'verTurno', text: ts.length ? ts.map(x => x.n + ': ' + textoTurno(x.e)).join(' · ') : 'Nadie ha marcado su entrada hoy.' }));
+  // quien esta en turno (David, 21/12: el nombre de la vendedora, bien a la vista): el nombre en negrita y desde cuando
+  const ts = turnosVer(), linea = [];
+  ts.forEach((x, i) => { if (i) linea.push(el('span', { text: ' · ' })); linea.push(el('b', { text: x.n })); linea.push(el('span', { text: ': ' + textoTurno(x.e) })); });
+  c.appendChild(ts.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: 'Nadie ha marcado su entrada hoy.' }));
   c.appendChild(el('div', { class: 'al' }, [el('span', { class: 'pie', id: 'verAlDia', text: textoAlDia() }),
     el('button', { type: 'button', id: 'btnVerActualizar', text: S.actualizando ? 'Actualizando…' : 'Actualizar', disabled: S.actualizando ? true : null, onclick: () => actualizarVer(true) })]));
 }

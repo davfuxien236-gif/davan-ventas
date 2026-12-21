@@ -178,14 +178,15 @@
   /* (SUP) LA PANTALLA DE SUPERVISION (body.soloVer): sin buscar ni ticket; lo de hoy a todo lo ancho, con su resumen arriba */
   body.soloVer .venta { display:block; }
   body.soloVer .venta .busca, body.soloVer .venta .der { display:none; }
-  body.soloVer #cabVend { pointer-events:none; background:none; border-color:transparent; padding-left:0; padding-right:0; }
+  body.soloVer #cabVend { pointer-events:none; background:none; border-color:transparent; padding-left:0; padding-right:0; font-size:17px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }      /* (David, 21/12) aqui va la vendedora en turno */
+  body.soloVer #cabVend:empty { display:none; }
   body.soloVer #hoyLista .marca { display:none; }
   body.soloVer .perfil { background:#1d4f7a; }
   #verCab { margin-bottom:12px; }
   #verCab .nums { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px 12px; }
   #verCab .num b { display:block; font-size:24px; line-height:1.15; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   #verCab .num span { color:var(--suave); font-size:14px; }
-  #verCab .turno { margin-top:10px; }
+  #verCab .turno { margin-top:10px; font-size:16px; overflow-wrap:anywhere; }
   #verCab .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; }
   #verCab .al button { min-height:44px; }
   @media (max-width:430px) { #verCab .num b { font-size:20px; } }
