@@ -10,8 +10,10 @@ const BAJAR_CADA_MS = 15 * 60000, MIRAR_CADA_MS = 60000, DIAS_EN_MEMORIA = 45;
 const PERFIL = { letrero: 'SUPERVISIÓN · SOLO VER', servidor: "https://script.google.com/macros/s/AKfycbwaAb2-BUkqxjeQ86SAiO0GI1rFAZTYgxOWioTeoS4FivL2CqRBiq10Pjb-2hyzoIm8/exec", ver: true };
 // (SUP) LA PANTALLA DE SUPERVISION (PERFIL.ver; la arma tools/sitio.js con W2_PERFIL=super). Es esta misma pantalla, SOLO PARA VER lo del dia
 // de la tienda: los tickets y la caja. No tiene vendedora, no crea ni manda filas (guardar y mandar no hacen nada) y solo llama a 'alta',
-// 'bajar' y 'dia'. Se pone al dia al abrirla, al volver a ella, con su boton y cada VER_CADA_MS mientras esta a la vista.
-const SOLO_VER = !!PERFIL.ver, VER_CADA_MS = 120000;
+// 'bajar' y 'dia'. Se pone al dia al abrirla, al volver a ella (si paso mas de VER_AL_VOLVER_MS), con su boton y cada VER_CADA_MS mientras
+// esta a la vista. (21/12) Cada llamada deja una linea en el REGISTRO del LIBRO de la tienda: por eso 5 min y no 2 (Cowork), y por eso aqui
+// no corre ademas el 'bajar' de cada BAJAR_CADA_MS de la pantalla de venta.
+const SOLO_VER = !!PERFIL.ver, VER_CADA_MS = 300000, VER_AL_VOLVER_MS = 60000;
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
 const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
 const S = {
@@ -1119,7 +1121,7 @@ async function iniciar() {
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
   window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); invAlVolver(); if (S.espera) preguntarEspera(false); if (S.permiso) pedirPermiso(); });
   window.addEventListener('offline', pintarCabecera);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { if (S.espera) preguntarEspera(false); if (!S.cfg) return; pintarTodo(); mandar(); if (SOLO_VER) { if (Date.now() - (S.meta.bajadoMs || 0) > 15000) actualizarVer(false); } else if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); if (S.permiso) pedirPermiso(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cerrarCamara(); else { if (S.espera) preguntarEspera(false); if (!S.cfg) return; pintarTodo(); mandar(); if (SOLO_VER) { if (Date.now() - (S.meta.bajadoMs || 0) > (window.__verAlVolverMs || VER_AL_VOLVER_MS)) actualizarVer(false); } else if (Date.now() - (S.meta.bajadoMs || 0) > BAJAR_CADA_MS) bajar(); invAlVolver(); if (S.permiso) pedirPermiso(); } });
   setInterval(() => {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
@@ -1127,7 +1129,7 @@ async function iniciar() {
     if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
     if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja'))) pintarTodo();     // paso la medianoche con la pantalla abierta
   }, MIRAR_CADA_MS);
-  setInterval(() => { if (S.cfg && !document.hidden) bajar(); }, BAJAR_CADA_MS);
+  setInterval(() => { if (S.cfg && !document.hidden && !SOLO_VER) bajar(); }, BAJAR_CADA_MS);      // (SUP) la de ver lleva su propio ritmo (abajo)
   if (SOLO_VER) {      // (SUP)
     document.body.classList.add('soloVer');
     $('vConfig').querySelector('h1').textContent = 'Preparar este aparato para ver';
