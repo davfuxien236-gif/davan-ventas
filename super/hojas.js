@@ -537,9 +537,12 @@ function fCopia() {
 // ----------------------------------------------------------------------------------------- ver y anular un ticket
 function verTicket(id) {
   const t = resumenHoy().tickets.find(x => x.ticket === id); if (!t) return;
-  const filas = t.lineas.map(l => el('div', { class: 'dato2' }, [
-    el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') + (l.descuento ? ' (desc. ' + pesos(l.descuento) + ')' : '') +
-      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]));
+  // (SUP; David, 21/12) en la supervision cada linea lleva delante su codigo, o la marca de que se vendio sin codigo (y el escrito a mano, si lo hay)
+  const filas = t.lineas.map(l => { const cv = SOLO_VER ? codigoVer(l) : null; return el('div', { class: 'dato2' }, [
+    el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null,
+      cv && cv.cod ? el('span', { class: 'cods', text: (cv.sin ? 'escrito: ' : '') + cv.cod + ' · ' }) : null,
+      (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') + (l.descuento ? ' (desc. ' + pesos(l.descuento) + ')' : '') +
+      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]); });
   const puede = N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),
     acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);

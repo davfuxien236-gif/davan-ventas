@@ -657,6 +657,19 @@ function elegirTicketParaAnadir() {
 }
 
 // ------------------------------------------------------------------------------------------- lo de hoy y la caja
+// (SUP; David, 21/12) LOS CODIGOS A LA VISTA EN LA SUPERVISION. De una linea: su codigo y si se vendio SIN CODIGO. La marca de la venta sin
+// codigo es la del contrato (v3, 5 i): sus notas empiezan por 'proveedor: '; y tambien cuenta una prenda que sale (venta, apartado, lo que
+// se lleva en un cambio) con el codigo vacio. Si la vendedora escribio el codigo de la etiqueta, se ensena como escrito.
+function codigoVer(l) {
+  const cod = String(l.codigo || '').trim(), sale = l.tipo === M.TIPO.VENTA || l.tipo === M.TIPO.APARTADO || l.tipo === M.TIPO.CAMBIO_LLEVA;
+  return { cod, sin: sale && (/^proveedor: /.test(String(l.notas || '')) || !cod) };
+}
+// de un ticket: sus codigos de catalogo, sin repetir (cuatro como mucho, y cuantos mas), y si alguna linea va sin codigo
+function codigosVer(t) {
+  const cods = []; let sin = false;
+  t.lineas.forEach(l => { const c = codigoVer(l); if (c.sin) sin = true; else if (c.cod && cods.indexOf(c.cod) < 0) cods.push(c.cod); });
+  return { texto: cods.slice(0, 4).join(', ') + (cods.length > 4 ? ' +' + (cods.length - 4) : ''), sin };
+}
 function queEs(t) {
   const l0 = t.lineas[0], mas = t.lineas.filter(l => l.tipo !== M.TIPO.PAGO && l.tipo !== M.TIPO.ABONO).length - 1;
   const nombre = l0.prenda || (l0.tipo === M.TIPO.ABONO ? 'Abono ' + l0.folio : l0.tipo);
@@ -681,11 +694,13 @@ function pintarHoy() {
     }
     const t = x.t;
     const mal = t.lineas.some(l => l.estado === 'rechazada'), provs = N.proveedoresDe(t.lineas, S.cat);
+    const cv = SOLO_VER ? codigosVer(t) : null;      // (David, 21/12) en la supervision: los codigos del ticket, y si algo se vendio sin codigo
     const deQuien = provs.length ? el('span', { class: 'provs' }, provs.slice(0, 3).map(chipProv).concat(provs.length > 3 ? ['+' + (provs.length - 3)] : [])) : null;
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
-      el('span', { class: 'abajo' }, [(t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
+      el('span', { class: 'abajo' }, [cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, cv && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
+        (t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
         el('span', { class: 'marca ' + (t.deFuera ? 'fuera' : mal ? 'mal' : t.pendientes ? 'pend' : 'env'), text: t.deFuera ? 'de la otra tablet' : mal ? 'no aceptado' : t.pendientes ? 'por mandar' : 'mandado' }),
         deQuien])])]));
   });
