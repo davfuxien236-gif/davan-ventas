@@ -541,7 +541,8 @@ function verTicket(id) {
   const filas = t.lineas.map(l => { const cv = SOLO_VER ? codigoVer(l) : null; return el('div', { class: 'dato2' }, [
     el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null,
       cv && cv.cod ? el('span', { class: 'cods', text: (cv.sin ? 'escrito: ' : '') + cv.cod + ' · ' }) : null,
-      (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') + (l.descuento ? ' (desc. ' + pesos(l.descuento) + ')' : '') +
+      (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') +
+      (l.descuento ? (SOLO_VER ? ' (precio ' + pesos(l.precio) + (l.cantidad > 1 ? ' c/u' : '') + ', descuento ' + pesos(l.descuento) + ')' : ' (desc. ' + pesos(l.descuento) + ')') : '') +      // (David, 21/12) en la supervision: de que fue el descuento
       (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]); });
   const puede = N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),

@@ -670,6 +670,9 @@ function codigosVer(t) {
   t.lineas.forEach(l => { const c = codigoVer(l); if (c.sin) sin = true; else if (c.cod && cods.indexOf(c.cod) < 0) cods.push(c.cod); });
   return { texto: cods.slice(0, 4).join(', ') + (cods.length > 4 ? ' +' + (cods.length - 4) : ''), sin };
 }
+// (SUP; David, 21/12) cuanto descuento lleva un ticket entre todas sus lineas (0 si no lleva): en la lista, a la pura vista, solo la marca
+// 'DESCUENTO'; de que fue (en que pieza, de que precio y cuanto) se ve al abrir el ticket.
+function descuentoVer(t) { let d = 0; t.lineas.forEach(l => { const x = Number(l.descuento) || 0; if (x > 0) d += x; }); return d; }
 function queEs(t) {
   const l0 = t.lineas[0], mas = t.lineas.filter(l => l.tipo !== M.TIPO.PAGO && l.tipo !== M.TIPO.ABONO).length - 1;
   const nombre = l0.prenda || (l0.tipo === M.TIPO.ABONO ? 'Abono ' + l0.folio : l0.tipo);
@@ -699,7 +702,8 @@ function pintarHoy() {
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
-      el('span', { class: 'abajo' }, [cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, cv && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
+      el('span', { class: 'abajo' }, [cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, cv && descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
+        cv && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
         (t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
         el('span', { class: 'marca ' + (t.deFuera ? 'fuera' : mal ? 'mal' : t.pendientes ? 'pend' : 'env'), text: t.deFuera ? 'de la otra tablet' : mal ? 'no aceptado' : t.pendientes ? 'por mandar' : 'mandado' }),
         deQuien])])]));
