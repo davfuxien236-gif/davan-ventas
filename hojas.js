@@ -82,6 +82,7 @@ async function marcarPasoAqui(paso) {      // desde el aviso de una hoja: marca 
 function operacion(opc) {
   let ctxFijo = null, avisado = '';
   return async function (armar, textoOk, antesDePintar) {
+    if (SOLO_VER) { enHoja('Esta pantalla es solo para ver: aquí no se registra nada.'); return false; }      // (SUP)
     if (!S.vendedora) { enHoja('Falta saber quién vende: elige tu nombre arriba.'); return false; }
     const ctx = ctxFijo || ctxAhora(), r = armar(ctx);
     if (!r.ok) { enHoja(r.texto); return false; }
@@ -536,9 +537,13 @@ function fCopia() {
 // ----------------------------------------------------------------------------------------- ver y anular un ticket
 function verTicket(id) {
   const t = resumenHoy().tickets.find(x => x.ticket === id); if (!t) return;
-  const filas = t.lineas.map(l => el('div', { class: 'dato2' }, [
-    el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') + (l.descuento ? ' (desc. ' + pesos(l.descuento) + ')' : '') +
-      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]));
+  // (SUP; David, 21/12) en la supervision cada linea lleva delante su codigo, o la marca de que se vendio sin codigo (y el escrito a mano, si lo hay)
+  const filas = t.lineas.map(l => { const cv = SOLO_VER ? codigoVer(l) : null; return el('div', { class: 'dato2' }, [
+    el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null,
+      cv && cv.cod ? el('span', { class: 'cods', text: (cv.sin ? 'escrito: ' : '') + cv.cod + ' · ' }) : null,
+      (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') +
+      (l.descuento ? (SOLO_VER ? ' (precio ' + pesos(l.precio) + (l.cantidad > 1 ? ' c/u' : '') + ', descuento ' + pesos(l.descuento) + ')' : ' (desc. ' + pesos(l.descuento) + ')') : '') +      // (David, 21/12) en la supervision: de que fue el descuento
+      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]); });
   const puede = N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),
     acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);
@@ -546,14 +551,14 @@ function verTicket(id) {
     t.anulado ? el('div', { class: 'franja ambar' }, [el('span', { text: 'ANULADO: ' + (t.motivo || '') })]) : null,
     el('div', {}, filas), el('div', { class: 'dato2 fuerte' }, [el('span', { text: 'Total' }), el('span', { text: pesos(t.total) })]),
     el('p', { class: 'pie', text: t.vendedora + (t.cliente.genero ? ' · ' + [t.cliente.genero, t.cliente.nacionalidad, t.cliente.edad].join(', ') : '') +
-      (t.lineas.some(l => l.folio) ? ' · folio ' + t.lineas.find(l => l.folio).folio : '') + ' · ' + (t.pendientes ? 'por mandar' : 'mandado') }),
-    anular,
+      (t.lineas.some(l => l.folio) ? ' · folio ' + t.lineas.find(l => l.folio).folio : '') + (SOLO_VER ? '' : ' · ' + (t.pendientes ? 'por mandar' : 'mandado')) }),
+    SOLO_VER ? null : anular,      // (SUP) en la supervision un ticket solo se mira
     el('div', { class: 'acciones', id: 'ticketBotones' }, [
       el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja }),
-      N.ticketsParaAnadir({ tickets: [t] }).length ? el('button', { type: 'button', id: 'btnAnadirAEste', text: 'Añadir a este ticket', onclick: () => {
+      !SOLO_VER && N.ticketsParaAnadir({ tickets: [t] }).length ? el('button', { type: 'button', id: 'btnAnadirAEste', text: 'Añadir a este ticket', onclick: () => {
         S.fijo = t; cerrarHoja(); verVista('vHoy'); pintarTicket(); aviso('Lo que cobres ahora se añade al ticket ' + t.etiqueta, 4000); $('caja').focus();
       } }) : null,
-      t.anulado ? null : el('button', { type: 'button', class: 'peligro', id: 'btnAnular', text: 'Anular', onclick: () => {
+      t.anulado || SOLO_VER ? null : el('button', { type: 'button', class: 'peligro', id: 'btnAnular', text: 'Anular', onclick: () => {
         if (!puede.ok) { enHoja('No se puede anular: ' + puede.porque + '.'); return; }
         ver(anular, true); ver($('ticketBotones'), false); motivo.focus();
       } })])]);
