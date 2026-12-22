@@ -421,15 +421,18 @@ function fTurno() {
   const salir = async () => {
     const c = cajaHoy();
     if (!(c.abierta && !c.cerrada)) return marcar('SALIDA');
-    const otras = N.sigueEnTurno(N.turnos(S.filas, S.meta.vendedoras || [], hoy()), nombre);
+    const otras = N.sigueEnTurno(N.turnos(S.filas, S.meta.vendedoras || [], hoy(), horaAhora()), nombre);
     enHojaCon('La caja de hoy sigue abierta. ' + (otras.length ? 'Sigue en turno ' + otras.join(' y ') + '.' : 'En esta tablet no queda nadie más en turno: si hoy ya no se vende, ciérrala antes de salir.'), [
       el('button', { type: 'button', id: 'salirCerrar', text: 'Cerrar la caja', onclick: () => { if (!S.guardando) { cerrarHoja(); cerrarCaja(); } } }),
       alTocar(el('button', { type: 'button', id: 'salirSinCerrar', text: 'Salir sin cerrarla' }), () => marcar('SALIDA'))]);
   };
-  const botones = pasos.map(p => alTocar(el('button', { type: 'button', class: 'primario', 'data-paso': p, text: PASO_TXT[p] }), () => (p === 'SALIDA' ? salir() : marcar(p))));
+  // (David, 22/12) con un turno que quedo abierto OTRO dia, lo normal es empezar el de hoy: la entrada va primero y lo dice; la salida, solo si es el mismo turno
+  const orden = e.deOtroDia ? ['ENTRADA', 'SALIDA'].filter(p => pasos.indexOf(p) >= 0) : pasos;
+  const textoPaso = p => !e.deOtroDia ? PASO_TXT[p] : p === 'ENTRADA' ? 'Marcar mi entrada de hoy' : 'Sigo en el turno del ' + fechaBonita(e.dia) + ': marcar mi salida';
+  const botones = orden.map(p => alTocar(el('button', { type: 'button', class: e.deOtroDia && p !== 'ENTRADA' ? '' : 'primario', 'data-paso': p, text: textoPaso(p) }), () => (p === 'SALIDA' ? salir() : marcar(p))));
   hoja(nombre, [
     el('p', { id: 'turnoEstado', text: nombre + ': ' + textoTurno(e) + '.' }),
-    e.deOtroDia ? el('div', { class: 'franja ambar' }, [el('span', { text: 'Ese turno quedó abierto: no se cierra solo. Marca tu salida ahora si sigues aquí, o tu entrada de hoy; la hora que falte la pone gerencia.' })]) : null,
+    e.deOtroDia ? el('div', { class: 'franja ambar' }, [el('span', { text: 'Ese turno quedó sin salida. Si hoy empiezas turno, marca tu entrada de hoy: la hora de salida que falta la pone gerencia.' })]) : null,
     marcas.length ? el('p', { class: 'pie', id: 'turnoMarcas', text: 'Hoy: ' + marcas.map(m => m.hora.slice(0, 5) + ' ' + m.tipo.toLowerCase()).join(' · ') }) : null,
     el('div', { class: 'menu', id: 'turnoPasos' }, botones),
     el('div', { class: 'acciones' }, [
@@ -536,7 +539,9 @@ function fCopia() {
 
 // ----------------------------------------------------------------------------------------- ver y anular un ticket
 function verTicket(id) {
-  const t = resumenHoy().tickets.find(x => x.ticket === id); if (!t) return;
+  // (David, 22/12) un ticket de un dia anterior de la semana solo se mira: ni se anula ni se le anade nada (como en la supervision)
+  const otroDia = viendoOtroDia(), soloVer = SOLO_VER || otroDia;
+  const t = resumenVista().tickets.find(x => x.ticket === id); if (!t) return;
   // (SUP; David, 21/12) en la supervision cada linea lleva delante su codigo, o la marca de que se vendio sin codigo (y el escrito a mano, si lo hay)
   const filas = t.lineas.map(l => { const cv = SOLO_VER ? codigoVer(l) : null; return el('div', { class: 'dato2' }, [
     el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null,
@@ -544,21 +549,22 @@ function verTicket(id) {
       (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') +
       (l.descuento ? (SOLO_VER ? ' (precio ' + pesos(l.precio) + (l.cantidad > 1 ? ' c/u' : '') + ', descuento ' + pesos(l.descuento) + ')' : ' (desc. ' + pesos(l.descuento) + ')') : '') +      // (David, 21/12) en la supervision: de que fue el descuento
       (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]); });
-  const puede = N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
+  const puede = soloVer ? { ok: false, porque: 'es solo para ver' } : N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),
     acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);
   hoja('Ticket ' + t.etiqueta + ' · ' + t.hora.slice(0, 5), [
+    otroDia && !SOLO_VER ? el('p', { class: 'pie', id: 'ticketOtroDia', text: 'Del ' + fechaBonita(diaVista()) + ': solo para ver.' }) : null,
     t.anulado ? el('div', { class: 'franja ambar' }, [el('span', { text: 'ANULADO: ' + (t.motivo || '') })]) : null,
     el('div', {}, filas), el('div', { class: 'dato2 fuerte' }, [el('span', { text: 'Total' }), el('span', { text: pesos(t.total) })]),
     el('p', { class: 'pie', text: t.vendedora + (t.cliente.genero ? ' · ' + [t.cliente.genero, t.cliente.nacionalidad, t.cliente.edad].join(', ') : '') +
-      (t.lineas.some(l => l.folio) ? ' · folio ' + t.lineas.find(l => l.folio).folio : '') + (SOLO_VER ? '' : ' · ' + (t.pendientes ? 'por mandar' : 'mandado')) }),
-    SOLO_VER ? null : anular,      // (SUP) en la supervision un ticket solo se mira
+      (t.lineas.some(l => l.folio) ? ' · folio ' + t.lineas.find(l => l.folio).folio : '') + (soloVer ? '' : ' · ' + (t.pendientes ? 'por mandar' : 'mandado')) }),
+    soloVer ? null : anular,      // (SUP) en la supervision un ticket solo se mira
     el('div', { class: 'acciones', id: 'ticketBotones' }, [
       el('button', { type: 'button', text: 'Cerrar', onclick: cerrarHoja }),
-      !SOLO_VER && N.ticketsParaAnadir({ tickets: [t] }).length ? el('button', { type: 'button', id: 'btnAnadirAEste', text: 'Añadir a este ticket', onclick: () => {
+      !soloVer && N.ticketsParaAnadir({ tickets: [t] }).length ? el('button', { type: 'button', id: 'btnAnadirAEste', text: 'Añadir a este ticket', onclick: () => {
         S.fijo = t; cerrarHoja(); verVista('vHoy'); pintarTicket(); aviso('Lo que cobres ahora se añade al ticket ' + t.etiqueta, 4000); $('caja').focus();
       } }) : null,
-      t.anulado || SOLO_VER ? null : el('button', { type: 'button', class: 'peligro', id: 'btnAnular', text: 'Anular', onclick: () => {
+      t.anulado || soloVer ? null : el('button', { type: 'button', class: 'peligro', id: 'btnAnular', text: 'Anular', onclick: () => {
         if (!puede.ok) { enHoja('No se puede anular: ' + puede.porque + '.'); return; }
         ver(anular, true); ver($('ticketBotones'), false); motivo.focus();
       } })])]);

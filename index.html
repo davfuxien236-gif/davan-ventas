@@ -141,7 +141,7 @@
         padding:6px max(10px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); }
   nav button { flex:1; min-width:0; padding-left:4px; padding-right:4px; border:none; background:none; color:var(--suave); }
   nav button.activa { color:var(--tinta); background:var(--verde2); }
-  @media (max-width: 430px) { nav { gap:2px; padding-left:4px; padding-right:4px; } nav button { font-size:13px; padding-left:1px; padding-right:1px; } }      /* (CAT) cinco pestanas en un telefono */
+  @media (max-width: 430px) { nav { gap:2px; padding-left:4px; padding-right:4px; } nav button { font-size:13px; padding-left:1px; padding-right:1px; } body:not(.soloVer) nav button { font-size:12px; letter-spacing:-.01em; } }      /* (CAT) cinco pestanas en un telefono */
   #res li { padding:10px 0; border-bottom:1px solid var(--linea); display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; }
   #res .precio { font-weight:700; font-variant-numeric:tabular-nums; }
   .filtros { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin:10px 0; }
@@ -191,8 +191,23 @@
   #verCab .num b { display:block; font-size:24px; line-height:1.15; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   #verCab .num span { color:var(--suave); font-size:14px; }
   #verCab .turno { margin-top:10px; font-size:16px; overflow-wrap:anywhere; }
-  #verCab .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; }
-  #verCab .al button { min-height:44px; }
+  .porvend { margin-top:12px; }
+  .porvend .fila { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:baseline; padding:6px 0; border-top:1px solid var(--linea); font-size:16px; }
+  .porvend .fila b { overflow-wrap:anywhere; }
+  .porvend .m { font-weight:700; min-width:78px; text-align:right; font-variant-numeric:tabular-nums; }
+  /* (David, 22/12) LA PESTANA METAS: la semana de cada vendedora contra la meta de su tienda */
+  .semana .avance { display:grid; gap:4px; padding:0 0 11px; }
+  .semana .barra2 { height:8px; border-radius:6px; background:var(--verde2); overflow:hidden; }
+  .semana .barra2 i { display:block; height:100%; background:var(--verde); border-radius:6px; }
+  .semana .avance.hecha .pie.meta { color:var(--verde); font-weight:700; }
+  #metasVista .porvend { margin-top:8px; }
+  #metasVista .nota { margin-top:10px; font-size:12.5px; }
+  #verCab .al, #metasVista .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; }
+  #verCab .al button, #metasVista .al button { min-height:44px; }
+  /* (David, 22/12) LOS DIAS DE LA SEMANA, para mirar el historial de un dia anterior (solo para ver) */
+  .dias { margin:2px 0 12px; }
+  .dias button { min-height:40px; padding:6px 13px; font-size:14.5px; }
+  #hoyTitulo.otro, #cajaTitulo.otro { color:var(--ambar); }
   #verCab .version { margin-top:8px; font-size:12.5px; }
   @media (max-width:430px) { #verCab .num b { font-size:20px; } }
 </style>
@@ -260,7 +275,8 @@
         <div id="sugNada" class="oculto"></div>
       </div>
       <div class="hoy">
-        <h2>Lo de hoy</h2>
+        <h2 id="hoyTitulo">Lo de hoy</h2>
+        <div id="verDias" class="chips dias oculto"></div>
         <div id="verCab" class="tarjeta oculto"></div>
         <ul id="hoyLista"></ul>
         <div class="pie" id="hoyPie"></div>
@@ -288,8 +304,14 @@
   </section>
 
   <section id="vCaja" class="oculto">
-    <h2 style="margin-top:4px">La caja</h2>
+    <h2 style="margin-top:4px" id="cajaTitulo">La caja</h2>
+    <div id="cajaDias" class="chips dias oculto"></div>
     <div class="tarjeta" id="cajaVista"></div>
+  </section>
+
+  <section id="vMetas" class="oculto">
+    <h2 style="margin-top:4px">Metas de la semana</h2>
+    <div class="tarjeta" id="metasVista"></div>
   </section>
 
   <section id="vCat" class="oculto">
@@ -336,6 +358,7 @@
   <button data-v="vBuscar" type="button">Buscar</button>
   <button data-v="vCat" id="pesCat" type="button">Catálogo</button>
   <button data-v="vCaja" id="pesCaja" type="button">Caja</button>
+  <button data-v="vMetas" id="pesMetas" type="button">Metas</button>
   <button data-v="vInv" id="pesInv" class="oculto" type="button">Inventario</button>
 </nav>
 

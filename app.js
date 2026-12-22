@@ -14,6 +14,12 @@ const PERFIL = { letrero: 'PRUEBAS', servidor: '' };
 // esta a la vista. (21/12) Cada llamada deja una linea en el REGISTRO del LIBRO de la tienda: por eso 5 min y no 2 (Cowork), y por eso aqui
 // no corre ademas el 'bajar' de cada BAJAR_CADA_MS de la pantalla de venta.
 const SOLO_VER = !!PERFIL.ver, VER_CADA_MS = 300000, VER_AL_VOLVER_MS = 60000;
+// (David, 21/12 22:11 y 22/12 08:49) LAS METAS DE TEMPORADA ALTA SON POR VENDEDORA Y POR SEMANA (de lunes a domingo, como la nomina).
+// Van aqui mientras el extremo no las publique. En la supervision solo ensenan el AVANCE de lo vendido contra la meta: el sueldo y
+// la comision los calcula el sistema (dependen de horas y topes) y aqui no se calculan.
+const METAS_SEMANA = { 'Rinconcito': [{ meta: 30000, pct: 7 }], 'Zipolite': [{ meta: 12000, pct: 6 }, { meta: 15000, pct: 7 }] };
+const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
+const VER_DIA_VUELVE_MS = 600000;        // (22/12) en la tienda, un dia anterior que se esta mirando vuelve solo a hoy a los 10 minutos
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
 const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
 const S = {
@@ -49,8 +55,11 @@ function ver(e, si) { e.classList.toggle('oculto', !si); }
 function vaciar(e) { while (e.firstChild) e.removeChild(e.firstChild); }
 function pesos(x) { const s = M.dinero(Number(x) || 0); return s.slice(-3) === '.00' ? s.slice(0, -3) : s; }
 function hoy() { return N.fechaMx(Date.now()).dia; }
+// (David, 22/12 12:07) la hora de ahora, para el cierre solo del turno (desde las 02:00, el turno de un dia anterior ya no esta abierto)
+function horaAhora() { return (typeof window !== 'undefined' && window.__horaPrueba) || N.fechaMx(Date.now()).hora; }
 function diaMenos(dia, n) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10)) - n * 86400000); return d.toISOString().slice(0, 10); }
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+function lunesDe(dia) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10))); return diaMenos(dia, (d.getUTCDay() + 6) % 7); }
 function fechaBonita(dia) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10))); return DIAS[d.getUTCDay()] + ' ' + dia.slice(8, 10) + '/' + dia.slice(5, 7); }
 let _avisoT = null;
 function aviso(t, ms) { const a = $('aviso'); a.textContent = t; ver(a, true); clearTimeout(_avisoT); _avisoT = setTimeout(() => ver(a, false), ms || 3500); }
@@ -59,8 +68,26 @@ function tiendaInfo() { return S.meta.tiendaInfo || { nombre: S.cfg ? S.cfg.tien
 function listas() { return S.meta.listas || { pagos: [], generos: [], nacionalidades: [], edades: [], tipos: [] }; }
 function tiene(tipo) { return (listas().tipos || []).indexOf(tipo) >= 0; }
 function resumenHoy() { return N.resumen(S.filas, hoy(), marca(), S.cfg ? S.cfg.dispositivo : ''); }
+// (David, 22/12) EL DIA QUE SE MIRA en la lista: hoy o, SOLO PARA VER, un dia anterior de esta semana (del lunes a ayer; cada lunes se
+// empieza de nuevo). Sus filas se piden al servidor (traerSemana) y no se guardan. En la tienda vuelve solo a hoy a los 10 minutos y al
+// guardar cualquier cosa: lo que se vende, lo que se anula y la caja son SIEMPRE de hoy (nada de esto toca resumenHoy ni S.filas).
+function diaVista() {
+  const h = hoy(), d = S.verDia || '';
+  if (!d) return h;
+  if (d >= h || d < lunesDe(h) || (!SOLO_VER && Date.now() - (S.verDiaMs || 0) > (window.__verDiaVuelveMs || VER_DIA_VUELVE_MS))) { S.verDia = ''; return h; }
+  return d;
+}
+function viendoOtroDia() { return diaVista() !== hoy(); }
+function diaTraidoVer(d) { return S.semana && S.semana.lunes === lunesDe(hoy()) ? (S.semana.dias[d] || null) : null; }
+function filasVista() { const d = diaVista(); if (d === hoy()) return S.filas; const t = diaTraidoVer(d); return t ? t.filas : []; }
+function resumenVista() { const d = diaVista(); return d === hoy() ? resumenHoy() : N.resumen(filasVista(), d, marca(), S.cfg ? S.cfg.dispositivo : ''); }
+function textoDiaSinTraer(d) {
+  return S.semana && S.semana.trayendo ? 'Trayendo lo del ' + fechaBonita(d) + '…' : !enRed() ? 'Sin red: lo del ' + fechaBonita(d) + ' no se puede traer ahora.' :
+    'Lo del ' + fechaBonita(d) + ' todavía no se ha traído: toca otra vez el día.';
+}
+function textoTraidoDia(d) { const t = diaTraidoVer(d); return t ? 'Traído a las ' + N.fechaMx(t.ms).hora.slice(0, 5) + (t.truncada ? ' (ese día tiene más de 400 filas: puede faltar algo)' : '') + '.' : textoDiaSinTraer(d); }
 // W3, el dia: el turno de quien vende, la caja de hoy (con lo que dijo el servidor) y el arqueo que se ensena
-function turnoDe(nombre) { return N.estadoTurno(S.filas, nombre, hoy()); }
+function turnoDe(nombre) { return N.estadoTurno(S.filas, nombre, hoy(), horaAhora()); }
 function vivoHoy() { return (S.meta.vivo && S.meta.vivo.hoy) || null; }
 function cajaHoy() { return N.estadoCaja(S.filas, vivoHoy(), hoy()); }
 function arqueoHoy(contado) { const ec = cajaHoy(); return N.arqueo(S.filas, hoy(), contado, ec.inicio && !ec.inicio.aqui ? ec.inicio.monto : undefined); }
@@ -70,7 +97,7 @@ function hayOtraTablet() {
   return deFueraHoy() > 0 || !!(h && h.dia === hoy() && Array.isArray(h.aparatos) && h.aparatos.some(x => x && x !== m));
 }
 function textoTurno(e) {
-  const de = e.deOtroDia ? ' del ' + fechaBonita(e.dia) : '';
+  const de = (e.deOtroDia || e.cruza) ? ' del ' + fechaBonita(e.dia) : '';
   if (e.estado === 'dentro') return 'en turno desde las ' + e.hora.slice(0, 5) + de;
   if (e.estado === 'pausa') return 'en pausa desde las ' + e.hora.slice(0, 5) + de;
   return (e.hora && e.dia === hoy()) ? 'salió a las ' + e.hora.slice(0, 5) : 'sin entrada hoy';
@@ -189,9 +216,9 @@ function ventaSePuede() { const l = listaAqui(); return !l || l.venta !== false;
 function invSePuede() { if (SOLO_VER) return false; const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
 function verPestanas() {
   const v = ventaSePuede();
-  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja') : d === 'vInv' ? invSePuede() : v); });
+  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja' || d === 'vMetas') : d === 'vInv' ? invSePuede() : v); });
 }
-const vistaAbierta = id => !$(id).classList.contains('oculto');
+const vistaAbierta = id => { const e = $(id); return !!e && !e.classList.contains('oculto'); };      // (22/12) una vista que la pagina no trae cuenta como cerrada
 // un aparato sin permiso de venta (el celular de una gerente) abre en Inventario
 function soloInventario() { if (SOLO_VER) { entrarAVer(); return; } verVista('vInv'); pintarCabecera(); pintarFranjas(); invAlVolver(); }
 // lo que se ve cambia con los permisos: las pestanas, las franjas y, si el aparato deja de vender (o de llevar inventario), la vista.
@@ -202,7 +229,7 @@ function alCambiarPermisos() {
   pintarCabecera();
   if (SOLO_VER) return;      // (SUP) la supervision no cambia de vista con los permisos
   if (!$('velo').classList.contains('oculto') || S.ticket.length) return;
-  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
+  if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vMetas') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
   else if (vistaAbierta('vQuien')) ver($('quienGerencia'), !listaAqui() || invSePuede());
   else if (vistaAbierta('vInv') && !invSePuede() && ventaSePuede()) { if (S.vendedora) { verVista('vHoy'); pintarTodo(); } else elegirVendedora(); }
   else if (vistaAbierta('vInv')) pintarInv();
@@ -497,6 +524,7 @@ async function guardar(r, ctx) {
   filas.forEach(f => { if (!S.filas.some(x => x.id === f.id)) S.filas.push(f); });
   S.meta.ultimoMs = ult;
   S.relojFila = filas[0].reloj;
+  S.verDia = '';      // (22/12) al guardar algo, la lista vuelve a lo de hoy
   return true;
 }
 function grave(t) { S.grave = t || ''; pintarFranjas(); }
@@ -506,7 +534,7 @@ function pintarCabecera() {
   if (!S.cfg) return;
   $('cabTienda').textContent = tiendaInfo().nombre || S.cfg.tienda;
   const tv = S.vendedora ? turnoDe(S.vendedora.nombre) : null;
-  $('cabVend').textContent = SOLO_VER ? textoVendVer() : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';
+  $('cabVend').textContent = SOLO_VER ? textoVendVer() : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.deOtroDia ? 'sin entrada' : tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';      // (22/12) un turno que quedo abierto OTRO dia no es estar en turno hoy
   $('cabFecha').textContent = fechaBonita(hoy()) + (marca() && !SOLO_VER ? ' · tablet ' + marca() : '');
   const con = enRed();
   $('red').textContent = con ? 'con red' : 'SIN RED: se vende igual';
@@ -559,8 +587,8 @@ function pintarFranjas() {
   if (!ventaSePuede()) franja('azul', 'Este aparato es solo de inventario: aquí no se vende.');      // (W4.0)
   if (S.vendedora && ventaSePuede()) {      // W3: el turno de quien vende y la caja de hoy
     const tv = turnoDe(S.vendedora.nombre);
-    if (tv.deOtroDia) franja('ambar', S.vendedora.nombre + ': tu turno del ' + fechaBonita(tv.dia) + ' quedó abierto. Marca tu salida, o tu entrada de hoy (gerencia pone la hora que falte).',
-      el('button', { type: 'button', text: 'Mi turno', onclick: fTurno }));
+    if (tv.deOtroDia) franja('ambar', S.vendedora.nombre + ': tu turno del ' + fechaBonita(tv.dia) + ' quedó sin salida. Para vender hoy, marca tu entrada de hoy (la salida que falta la pone gerencia).',
+      el('button', { type: 'button', text: 'Marcar entrada', onclick: fTurno }));
     else if (tv.estado === 'fuera' && tv.hora && tv.dia === hoy()) franja('azul', S.vendedora.nombre + ' marcó su salida a las ' + tv.hora.slice(0, 5) + '. Si ahora vende otra persona, que elija su nombre.',
       el('button', { type: 'button', text: 'Cambiar', onclick: () => { if (S.ticket.length) { aviso('Termina o vacía el ticket antes de cambiar de vendedora'); return; } elegirVendedora(); } }));
     else if (tv.estado === 'fuera') franja('azul', S.vendedora.nombre + ': no has marcado tu entrada.', el('button', { type: 'button', text: 'Marcar entrada', onclick: fTurno }));
@@ -691,15 +719,35 @@ function queEs(t) {
     t.clase === 'ENTREGA' ? 'Entrega: ' : t.clase === 'DEVOLUCION (sin cambio)' ? 'Devolución: ' : t.clase === 'RETIRO DE PRENDA' ? 'Retiro: ' : 'Mover: ');
   return pre + nombre + (mas > 0 ? ' (+' + mas + ')' : '');
 }
+// (David, 22/12) LOS DIAS DE LA SEMANA (del lunes a hoy), para mirar el historial de un dia anterior. El lunes no hay nada que elegir.
+// En la supervision salen tambien en la pestana Caja (alli la caja es la del dia que se mira); en la tienda, solo sobre la lista.
+function pintarDias() {
+  const h = hoy(), dv = diaVista(), dias = diasSemanaVer().concat([h]);
+  ['verDias', 'cajaDias'].forEach(id => {
+    const c = $(id); if (!c) return; vaciar(c);
+    const si = dias.length > 1 && (SOLO_VER || (id === 'verDias' && ventaSePuede()));
+    ver(c, si); if (!si) return;
+    dias.forEach(d => c.appendChild(el('button', { type: 'button', class: d === dv ? 'sel' : '', 'data-dia': d, text: d === h ? 'Hoy' : fechaBonita(d), onclick: () => elegirDia(d) })));
+  });
+}
+function elegirDia(d) {
+  S.verDia = d === hoy() ? '' : d; S.verDiaMs = Date.now();
+  pintarHoy();
+  if (S.verDia && !diaTraidoVer(d)) traerSemana(false).catch(() => {});      // al acabar se repinta solo (repintarSemana)
+}
 function pintarHoy() {
   if (!S.cfg) return;
-  const r = resumenHoy(), ul = $('hoyLista'); vaciar(ul);
+  const dv = diaVista(), otro = dv !== hoy(), fv = filasVista();
+  const r = otro ? N.resumen(fv, dv, marca(), S.cfg.dispositivo) : resumenHoy(), ul = $('hoyLista'); vaciar(ul);
+  pintarDias();
+  const tit = $('hoyTitulo'); if (tit) { tit.textContent = otro ? 'Lo del ' + fechaBonita(dv) + (SOLO_VER ? '' : ' · solo para ver') : 'Lo de hoy'; tit.classList.toggle('otro', otro); }
   // (W4.5; David 12/12) 'Lo de hoy' es el registro de actividad: los tickets y, entre ellos, las entradas y salidas de efectivo (el
   // inicio y el cierre de caja van solo en la pestana Caja). Tocar una de efectivo lleva a la Caja, donde esta con lo demas.
-  N.actividad(r.tickets, N.movimientosCaja(S.filas, hoy())).slice(0, 40).forEach(x => {
+  // (22/12) En la supervision y en un dia anterior se ensena el dia entero (hasta 300); en la venta de hoy, lo ultimo (40).
+  N.actividad(r.tickets, N.movimientosCaja(fv, dv)).slice(0, SOLO_VER || otro ? 300 : 40).forEach(x => {
     if (x.que === 'efectivo') {
-      const m = x.m, fila = S.filas.find(f => f.id === m.id), est = fila ? fila.estado : '';
-      ul.appendChild(el('li', { class: 'efe', 'data-q': m.que }, [el('button', { type: 'button', onclick: () => { verVista('vCaja'); pintarTodo(); } }, [
+      const m = x.m, fila = fv.find(f => f.id === m.id), est = fila ? fila.estado : '';
+      ul.appendChild(el('li', { class: 'efe', 'data-q': m.que }, [el('button', { type: 'button', onclick: () => { if (otro && !SOLO_VER) return; verVista('vCaja'); pintarTodo(); } }, [
         el('span', { class: 'h', text: m.hora.slice(0, 5) }), el('span', { class: 'que', text: m.que + (m.notas ? ': ' + m.notas : '') }),
         el('span', { class: 'm', text: (m.signo < 0 ? '− ' : '') + pesos(m.monto) }),
         el('span', { class: 'abajo' }, [m.vendedora + ' ',
@@ -720,14 +768,26 @@ function pintarHoy() {
         deQuien])])]));
   });
   const deOtra = r.tickets.filter(t => t.deFuera).length;
-  if (SOLO_VER) { $('hoyPie').textContent = r.tickets.length ? '' : 'Todavía no hay ningún ticket hoy.'; pintarVerCab(r); pintarCaja(r); return; }
+  if (SOLO_VER) {
+    $('hoyPie').textContent = r.tickets.length ? '' : !otro ? 'Todavía no hay ningún ticket hoy.' : diaTraidoVer(dv) ? 'Ese día no hubo ningún ticket.' : '';
+    pintarVerCab(r); pintarCaja(r); return;
+  }
+  if (otro) {      // en la tienda, un dia anterior: solo su lista y su cuenta; la pestana Caja sigue siendo la de hoy
+    const vivos = r.tickets.filter(t => !t.anulado).length;
+    $('hoyPie').textContent = !diaTraidoVer(dv) ? textoDiaSinTraer(dv) :
+      (!r.tickets.length ? 'Ese día no hubo ningún ticket. ' : vivos + ' ticket(s) · venta neta ' + pesos(r.caja.netoTotal) + '. ') + 'Para volver a lo de hoy, toca «Hoy».';
+    pintarCaja(); return;
+  }
   $('hoyPie').textContent = !r.tickets.length ? 'Todavía no hay nada hoy en esta tablet.' :
     deOtra ? r.tickets.length + ' ticket(s) hoy: ' + (r.tickets.length - deOtra) + ' de esta tablet y ' + deOtra + ' de la otra' : r.tickets.length + ' ticket(s) hoy en esta tablet';
   pintarCaja(r);
 }
 function pintarCaja(r) {
-  const c = (r || resumenHoy()).caja, caja = $('cajaVista'); vaciar(caja);
-  const ec = cajaHoy(), a = arqueoHoy(''), otra = hayOtraTablet(), dt = S.meta.diaTraido;
+  // (22/12) en la supervision, la caja del dia que se mira; en la tienda, SIEMPRE la de hoy
+  const dv = SOLO_VER ? diaVista() : hoy(), otro = dv !== hoy(), fv = otro ? filasVista() : S.filas;
+  const c = (r || (otro ? N.resumen(fv, dv, marca(), S.cfg.dispositivo) : resumenHoy())).caja, caja = $('cajaVista'); vaciar(caja);
+  const ec = otro ? N.estadoCaja(fv, null, dv) : cajaHoy(), a = otro ? N.arqueo(fv, dv, '', undefined) : arqueoHoy(''), otra = hayOtraTablet(), dt = S.meta.diaTraido;
+  const tc = $('cajaTitulo'); if (tc) { tc.textContent = otro ? 'La caja del ' + fechaBonita(dv) : 'La caja'; tc.classList.toggle('otro', otro); }
   const dato = (x, y, fuerte) => caja.appendChild(el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: x }), el('span', { text: y })]));
   if (ec.abierta) dato('Inicio de caja (' + ec.inicio.hora.slice(0, 5) + (ec.inicio.aqui || SOLO_VER ? '' : ', la abrió la otra tablet') + ')', pesos(ec.inicio.monto));
   M.FORMAS_COBRO.forEach(f => { if (c.cobrado[f]) dato('Cobrado con ' + M.verPago(f).toLowerCase(), pesos(c.cobrado[f])); });
@@ -740,10 +800,10 @@ function pintarCaja(r) {
     const dif = M.red2(ec.fin.monto - a.esperado);
     dato(Math.abs(dif) < 0.01 ? 'Cuadra' : dif < 0 ? 'Faltan' : 'Sobran', Math.abs(dif) < 0.01 ? '✓' : pesos(Math.abs(dif)), true);
   }
-  caja.appendChild(el('div', { class: 'pie', id: 'cajaPie', text: SOLO_VER ? (ec.abierta ? '' : 'La caja de hoy no se ha abierto. ') + textoAlDia() : !otra ? 'Lo de esta tablet.' :
+  caja.appendChild(el('div', { class: 'pie', id: 'cajaPie', text: SOLO_VER ? (otro ? (!diaTraidoVer(dv) ? '' : ec.abierta ? '' : 'Ese día no se abrió la caja. ') + textoTraidoDia(dv) : (ec.abierta ? '' : 'La caja de hoy no se ha abierto. ') + textoAlDia()) : !otra ? 'Lo de esta tablet.' :
     (dt && dt.dia === hoy() ? 'Con lo de la otra tablet hasta las ' + String(dt.hora || '').slice(11, 16) + (dt.truncada ? ' (hay más de 400 filas hoy: puede faltar algo)' : '') + '.' :
       'Hay otra tablet con filas de hoy: aquí todavía no está lo suyo.') }));
-  const movs = N.movimientosCaja(S.filas, hoy());      // (W3.6) el inicio, las entradas y salidas de efectivo y el cierre, en su orden
+  const movs = N.movimientosCaja(fv, dv);      // (W3.6) el inicio, las entradas y salidas de efectivo y el cierre, en su orden
   if (movs.length) {
     caja.appendChild(el('div', { class: 'pie', style: 'margin-top:10px', text: 'Movimientos de la caja' }));
     caja.appendChild(el('ul', { class: 'elegir', id: 'cajaMovs' }, movs.map(x => el('li', { 'data-q': x.que }, [el('div', { class: 'dato2' }, [
@@ -762,7 +822,7 @@ function pintarCaja(r) {
   caja.appendChild(bot);
 }
 
-function pintarTodo() { S.diaPintado = hoy(); pintarCabecera(); pintarFranjas(); pintarTicket(); pintarHoy(); }
+function pintarTodo() { S.diaPintado = hoy(); pintarCabecera(); pintarFranjas(); pintarTicket(); pintarHoy(); if (vistaAbierta('vMetas')) pintarMetas(); }
 
 // ------------------------------------------------------------------------------------------- (SUP) la supervision
 // Entrar: lo de hoy, sin elegir vendedora; y se trae el dia.
@@ -789,39 +849,199 @@ async function actualizarVer(aMano, traer) {
   finally {
     S.actualizando = false; pintarTodo();
     if (aMano) aviso((S.meta.bajadoMs || 0) > antes ? (S.filas.length > n0 ? 'Actualizado: ' + (S.filas.length - n0) + ' fila(s) nuevas' : 'Ya estaba al día') : 'No se pudo actualizar ahora');
+    traerSemana(aMano && viendoOtroDia() ? diaVista() : false).catch(() => {});      // (22/12) los dias anteriores de la semana, por detras (al acabar se repinta solo)
   }
 }
 // quien esta en la tienda: de las marcas de turno que el telefono ha traido (las de hoy, y un turno que quedo abierto de otro dia)
 function turnosVer() {
   const nombres = []; S.filas.forEach(f => { if (f.clase === 'TURNO' && f.vendedora && nombres.indexOf(f.vendedora) < 0) nombres.push(f.vendedora); });
-  return nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()));
+  // (22/12) el turno de AYER que se cerro solo sale (solo al dia siguiente) en el renglon de turnos de la supervision; nunca en la cabecera
+  return nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()) || (x.e.cerradoSolo && x.e.dia === diaMenos(hoy(), 1)));
 }
 // (David, 21/12) en la cabecera, al lado de la tienda: LA VENDEDORA QUE ESTA EN TURNO AHORA (si son dos, las dos; en pausa, lo dice). Si ya
 // no hay nadie, la ultima que salio hoy y a que hora. Si el telefono todavia no sabe como va el dia (no ha podido preguntar hoy), nada.
 function textoVendVer() {
-  const ts = turnosVer(), dentro = ts.filter(x => x.e.estado !== 'fuera');
+  const ts = turnosVer().filter(x => !x.e.deOtroDia && !x.e.cerradoSolo), dentro = ts.filter(x => x.e.estado !== 'fuera');      // (David, 22/12) un turno que quedo abierto OTRO dia no es estar en turno hoy
   if (dentro.length) return dentro.map(x => x.n + (x.e.estado === 'pausa' ? ' (en pausa)' : '')).join(' y ');
   if (ts.length) { const u = ts.slice().sort((a, b) => (a.e.hora < b.e.hora ? -1 : a.e.hora > b.e.hora ? 1 : 0)).pop(); return u.n + ' · salió ' + u.e.hora.slice(0, 5); }
   const ms = S.meta.bajadoMs || 0, alDia = !!ms && N.fechaMx(ms).dia === hoy() && !N.otrosDeHoy(vivoHoy(), S.filas, S.cfg.dispositivo, marca()).faltan;
   return alDia ? 'Sin vendedora en turno' : '';
 }
-// el resumen de arriba: cuantos tickets, la venta neta, la caja y quien esta en turno
+// (David, 21/12 22:11) LO VENDIDO HOY POR CADA VENDEDORA, para el resumen de la supervision: sus tickets sin anular y su neto, con la
+// misma cuenta que la 'venta neta del dia' (M.netos de cada ticket): la suma de todas es esa venta neta. De mayor a menor.
+function porVendedoraVer(r) {
+  const por = Object.create(null), orden = [];
+  r.tickets.forEach(t => {
+    if (t.anulado) return;
+    const v = String(t.vendedora || '').trim() || 'Sin nombre';
+    if (!por[v]) { por[v] = { n: v, tickets: 0, neto: 0 }; orden.push(por[v]); }
+    por[v].tickets++; M.netos(t.lineas).forEach(u => { por[v].neto += u; });
+  });
+  orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; });
+  return orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1));
+}
+// (David, 22/12) LA SEMANA DE CADA VENDEDORA (del lunes a hoy) CONTRA SU META. Los dias anteriores de la semana se piden al servidor
+// con 'dia' (uno por cada dia; se repiten como mucho cada hora, o al minuto si se pide a mano); lo de hoy es lo que el aparato ya tiene.
+// Nada se guarda. En la supervision se piden al ponerse al dia; en la tienda, SOLO al abrir Metas o al elegir un dia anterior.
+// forzar: true = todos los dias otra vez; un dia = ese dia otra vez; false = solo los que falten o tengan mas de una hora.
+function diasSemanaVer() { const out = []; for (let d = lunesDe(hoy()); d < hoy(); d = diaMenos(d, -1)) out.push(d); return out; }
+async function traerSemana(forzar) {
+  if (!S.cfg || !enRed() || S.sinDia || S.permiso || S.mundoMalo || (S.parado && S.error)) return false;
+  const l = lunesDe(hoy());
+  if (!S.semana || S.semana.lunes !== l) S.semana = { lunes: l, dias: Object.create(null), trayendo: false };
+  if (S.semana.trayendo) return false;
+  const piden = diasSemanaVer().filter(d => { const t = S.semana.dias[d]; return !t || Date.now() - t.ms >= (forzar === true || forzar === d ? 60000 : SEMANA_REFRESCO_MS); });
+  if (!piden.length) return false;
+  const sem = S.semana; sem.trayendo = true; repintarSemana(); let algo = false;
+  try {
+    for (const d of piden) {
+      let r = null;
+      try { r = await llamar('dia', { dia: d }, 20000); } catch (e) { r = null; }
+      await alResponder(r);
+      if (!r || !r.ok || !Array.isArray(r.filas) || r.dia !== d || S.semana !== sem) break;      // se reintenta en la siguiente puesta al dia
+      sem.dias[d] = { filas: N.unirDia([], r, S.cfg.dispositivo), ms: Date.now(), truncada: !!r.truncada };
+      algo = true;
+    }
+  } catch (e) {}
+  finally { sem.trayendo = false; repintarSemana(); }
+  return algo;
+}
+// lo que hay que volver a pintar cuando llegan (o se empiezan a pedir) los dias de la semana: Metas, si esta abierta, y la lista, si mira otro dia
+function repintarSemana() {
+  if (!S.cfg) return;
+  if (vistaAbierta('vMetas')) pintarMetas();
+  if (viendoOtroDia() && (vistaAbierta('vHoy') || vistaAbierta('vCaja'))) pintarHoy();
+}
+// los minutos trabajados de las marcas de turno de UN dia (en su orden): de cada entrada o regreso a la pausa o la salida que le sigue.
+// Si el dia acaba sin salida: con 'ahora' (hoy) cuenta hasta ahora; sin el (un dia pasado) ese tramo no se cuenta y se dice que quedo abierto.
+function minutosTurno(marcas, ahora) {
+  const seg = h => { const q = String(h || '').split(':'); return (+q[0] || 0) * 3600 + (+q[1] || 0) * 60 + (+q[2] || 0); };
+  let desde = null, t = 0;
+  marcas.forEach(m => {
+    if (m.tipo === 'ENTRADA' || m.tipo === 'REGRESO') { if (desde === null) desde = seg(m.hora); }
+    else if (desde !== null) { t += Math.max(0, seg(m.hora) - desde); desde = null; }
+  });
+  const abierto = desde !== null;
+  if (abierto && ahora) t += Math.max(0, seg(ahora) - desde);
+  return { min: Math.floor(t / 60), abierto };
+}
+function horasMin(min) { return Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min'; }
+// la semana por vendedora: tickets sin anular, neto (el de hoy, aparte), minutos marcados, si esta en turno y los dias sin salida
+function semanaVer(rHoy) {
+  const h = hoy(), l = lunesDe(h), por = Object.create(null), orden = [], faltan = [];
+  let truncada = false;
+  const de = v => { const n = String(v || '').trim() || 'Sin nombre'; if (!por[n]) { por[n] = { n, tickets: 0, neto: 0, hoy: 0, min: 0, enTurno: false, sinSalida: [] }; orden.push(por[n]); } return por[n]; };
+  const suma = (r, esHoy) => r.tickets.forEach(t => {
+    if (t.anulado) return;
+    const x = de(t.vendedora); x.tickets++;
+    M.netos(t.lineas).forEach(u => { x.neto += u; if (esHoy) x.hoy += u; });
+  });
+  const horas = (filas, dia) => {
+    const ns = []; filas.forEach(f => { if (f.clase === 'TURNO' && f.dia === dia && f.vendedora && ns.indexOf(f.vendedora) < 0) ns.push(f.vendedora); });
+    ns.forEach(n => {
+      const m = minutosTurno(N.marcasDeTurno(filas, n, dia), dia === h ? N.fechaMx(Date.now()).hora : ''), x = de(n);
+      x.min += m.min; if (m.abierto) { if (dia === h) x.enTurno = true; else x.sinSalida.push(dia); }
+    });
+  };
+  diasSemanaVer().forEach(d => {
+    const t = diaTraidoVer(d);
+    if (!t) { faltan.push(d); return; }
+    if (t.truncada) truncada = true;
+    suma(N.resumen(t.filas, d, '', ''), false); horas(t.filas, d);
+  });
+  suma(rHoy, true); horas(S.filas, h);
+  orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; x.hoy = Math.round(x.hoy * 100) / 100; });
+  return { lunes: l, domingo: diaMenos(l, -6), filas: orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1)), faltan, truncada };
+}
+// lo que dice de la meta: cuanto le falta para la siguiente y, si ya paso alguna, cual (lo que lleva lo dice la barra)
+function textoMetaVer(neto, metas) {
+  if (!metas.length) return '';
+  const hechas = metas.filter(m => neto >= m.meta), sig = metas.find(m => neto < m.meta), u = hechas[hechas.length - 1];
+  if (!sig) return 'Meta alcanzada: ' + pesos(u.meta) + ' (' + u.pct + ' %)';
+  const falta = 'altan ' + pesos(sig.meta - neto) + ' para ' + pesos(sig.meta) + ' (' + sig.pct + ' %)';
+  return u ? 'Ya pasó ' + pesos(u.meta) + ' (' + u.pct + ' %) · f' + falta : 'F' + falta;      // sin otro porcentaje: se confundiria con el de la comision
+}
+// (David, 22/12 09:44) LA PESTANA METAS, en la supervision y en la tienda: la semana de cada vendedora (del lunes a hoy) contra la meta de
+// su tienda: lo vendido, lo que le falta, lo de hoy y las horas marcadas. Se ven todas ('que si lo puedan ver el de todas, no pasa
+// nada'). NO calcula sueldo ni comision: eso lo hace el sistema (las horas que se pagan llevan sus reglas y los ajustes de gerencia).
+function pintarMetas() {
+  const c = $('metasVista');
+  if (!S.cfg || !c) return;
+  vaciar(c);
+  let sv = null;
+  try { sv = semanaVer(resumenHoy()); } catch (e) { c.appendChild(el('div', { class: 'pie', id: 'metasFallo', text: 'No se pudo hacer la cuenta de la semana. Lo de hoy y la caja siguen en sus pestañas.' })); return; }
+  const metas = METAS_SEMANA[S.cfg.tienda] || [], tope = metas.length ? metas[metas.length - 1].meta : 0;
+  const hs = [el('div', { class: 'pie', id: 'verSemanaTit', text: 'Semana del ' + fechaBonita(sv.lunes) + ' al ' + fechaBonita(sv.domingo) + (metas.length ? ' · meta por vendedora: ' + metas.map(m => pesos(m.meta) + ' (' + m.pct + ' %)').join(' y ') : '') })];
+  sv.filas.forEach(x => {
+    hs.push(el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })]));
+    const det = [];
+    if (tope) {
+      const lleno = el('i'); lleno.style.width = Math.max(0, Math.min(100, 100 * x.neto / tope)) + '%';
+      det.push(el('div', { class: 'barra2' }, [lleno])); det.push(el('span', { class: 'pie meta', text: textoMetaVer(x.neto, metas) }));
+    }
+    // (David, 22/12 11:04: 'no entiendo a que corresponde ese numero de hoy') dos renglones, cada uno con su nombre entero
+    det.push(el('span', { class: 'pie hoy', text: 'Vendido hoy: ' + pesos(x.hoy) }));
+    det.push(el('span', { class: 'pie horas', text: 'Horas marcadas en la semana: ' + horasMin(x.min) + (x.enTurno ? ' · en turno' : '') + x.sinSalida.map(d => ' · falta su salida del ' + fechaBonita(d)).join('') }));
+    hs.push(el('div', { class: 'avance' + (tope && x.neto >= tope ? ' hecha' : '') }, det));
+  });
+  if (!sv.filas.length) hs.push(el('div', { class: 'pie', text: 'Sin ventas ni turnos esta semana.' }));
+  if (sv.faltan.length) hs.push(el('div', { class: 'pie', id: 'verSemanaFalta', text: (S.semana && S.semana.trayendo ? 'Trayendo ' : !enRed() ? 'Sin red: falta traer ' : 'Falta traer ') + sv.faltan.length + (sv.faltan.length === 1 ? ' día' : ' días') + ' de la semana: lo de arriba es solo una parte.' }));
+  if (sv.truncada) hs.push(el('div', { class: 'pie', text: 'Algún día de la semana tiene más de 400 filas: puede faltar algo.' }));
+  c.appendChild(el('div', { class: 'porvend semana', id: 'verSemana' }, hs));
+  const ocupado = !!(S.metasTrayendo || S.actualizando || (S.semana && S.semana.trayendo));
+  const ds = diasSemanaVer().map(diaTraidoVer).filter(Boolean);
+  c.appendChild(el('div', { class: 'al' }, [
+    el('span', { class: 'pie', id: 'metasAlDia', text: SOLO_VER ? textoAlDia() : ds.length ? 'Días anteriores, traídos a las ' + N.fechaMx(Math.min.apply(null, ds.map(t => t.ms))).hora.slice(0, 5) + '.' : '' }),
+    el('button', { type: 'button', id: 'btnMetasActualizar', text: ocupado ? 'Actualizando…' : 'Actualizar', disabled: ocupado ? true : null, onclick: actualizarMetas })]));
+  c.appendChild(el('div', { class: 'pie nota', id: 'metasNota', text: 'Las horas son las marcadas en la tablet, sin las pausas. El sueldo y la comisión los calcula el sistema.' }));
+}
+// «Actualizar» de Metas: en la supervision, la puesta al dia de siempre; en la tienda, lo de hoy de la otra tablet (si la hay) y los dias anteriores otra vez
+async function actualizarMetas() {
+  if (SOLO_VER) { actualizarVer(true); return; }
+  if (S.metasTrayendo) return;
+  if (!enRed()) { aviso('Sin red: se ve lo que esta tablet tiene'); pintarMetas(); return; }
+  S.metasTrayendo = true; pintarMetas();
+  try { if (hayOtraTablet()) await traerDia(); await traerSemana(true); } catch (e) {}
+  finally { S.metasTrayendo = false; if (vistaAbierta('vMetas')) pintarMetas(); }
+}
+// las marcas de turno de un dia anterior, por vendedora: 'entró 09:01 · salió 16:46' (y si se quedo sin salida, lo dice)
+function marcasDiaVer(filas, dia) {
+  const ns = [], TXT = { ENTRADA: 'entró', PAUSA: 'pausa', REGRESO: 'volvió', SALIDA: 'salió' };
+  filas.forEach(f => { if (f.clase === 'TURNO' && f.dia === dia && f.vendedora && ns.indexOf(f.vendedora) < 0) ns.push(f.vendedora); });
+  return ns.map(n => {
+    const ms = N.marcasDeTurno(filas, n, dia), ult = ms[ms.length - 1];
+    return { n, texto: ms.map(m => (TXT[m.tipo] || String(m.tipo).toLowerCase()) + ' ' + m.hora.slice(0, 5)).join(' · ') + (ult && ult.tipo !== 'SALIDA' ? ' · sin salida' : '') };
+  });
+}
+// el resumen de arriba: cuantos tickets, la venta neta, la caja y quien esta en turno. (22/12) De hoy o del dia anterior que se mira.
 function pintarVerCab(r) {
   const c = $('verCab'); vaciar(c); ver(c, true);
-  const ec = cajaHoy(), a = arqueoHoy(''), vivos = r.tickets.filter(t => !t.anulado).length, anulados = r.tickets.length - vivos;
+  const dv = diaVista(), otro = dv !== hoy(), fv = filasVista();
+  const alFinal = () => {
+    c.appendChild(el('div', { class: 'al' }, [el('span', { class: 'pie', id: 'verAlDia', text: otro ? textoTraidoDia(dv) : textoAlDia() }),
+      el('button', { type: 'button', id: 'btnVerActualizar', text: S.actualizando ? 'Actualizando…' : 'Actualizar', disabled: S.actualizando ? true : null, onclick: () => actualizarVer(true) })]));
+    // (21/12) que version de la pantalla tiene este aparato (las ultimas letras del sello): para saber si ya tomo la nueva
+    if (S.swVersion) c.appendChild(el('div', { class: 'pie version', id: 'verVersion', text: 'Versión ' + S.swVersion.split('-').pop() + (S.versionNueva ? ' · hay una nueva: se pone sola' : '') }));
+  };
+  if (otro && !diaTraidoVer(dv)) { alFinal(); return; }      // ese dia todavia no se ha traido: lo dice y deja el boton
+  const ec = otro ? N.estadoCaja(fv, null, dv) : cajaHoy(), a = otro ? N.arqueo(fv, dv, '', undefined) : arqueoHoy('');
+  const vivos = r.tickets.filter(t => !t.anulado).length, anulados = r.tickets.length - vivos;
   const num = (v, t) => el('div', { class: 'num' }, [el('b', { text: v }), el('span', { text: t })]);
   c.appendChild(el('div', { class: 'nums' }, [
     num(String(vivos), 'ticket(s)' + (anulados ? ' · ' + anulados + ' anulado(s)' : '')),
     num(pesos(r.caja.netoTotal), 'venta neta del día'),
-    num(ec.abierta ? pesos(a.esperado) : '—', ec.cerrada ? 'efectivo esperado · caja cerrada ' + ec.fin.hora.slice(0, 5) : ec.abierta ? 'efectivo que debe haber' : 'caja sin abrir')]));
-  // quien esta en turno (David, 21/12: el nombre de la vendedora, bien a la vista): el nombre en negrita y desde cuando
-  const ts = turnosVer(), linea = [];
-  ts.forEach((x, i) => { if (i) linea.push(el('span', { text: ' · ' })); linea.push(el('b', { text: x.n })); linea.push(el('span', { text: ': ' + textoTurno(x.e) })); });
-  c.appendChild(ts.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: 'Nadie ha marcado su entrada hoy.' }));
-  c.appendChild(el('div', { class: 'al' }, [el('span', { class: 'pie', id: 'verAlDia', text: textoAlDia() }),
-    el('button', { type: 'button', id: 'btnVerActualizar', text: S.actualizando ? 'Actualizando…' : 'Actualizar', disabled: S.actualizando ? true : null, onclick: () => actualizarVer(true) })]));
-  // (21/12) que version de la pantalla tiene este aparato (las ultimas letras del sello): para saber si ya tomo la nueva
-  if (S.swVersion) c.appendChild(el('div', { class: 'pie version', id: 'verVersion', text: 'Versión ' + S.swVersion.split('-').pop() + (S.versionNueva ? ' · hay una nueva: se pone sola' : '') }));
+    num(ec.abierta ? pesos(a.esperado) : '—', ec.cerrada ? 'efectivo esperado · caja cerrada ' + ec.fin.hora.slice(0, 5) : ec.abierta ? (otro ? 'efectivo esperado · la caja no se cerró' : 'efectivo que debe haber') : 'caja sin abrir')]));
+  // quien esta en turno (David, 21/12: el nombre de la vendedora, bien a la vista): el nombre en negrita y desde cuando. (David, 22/12) Un
+  // turno que quedo abierto OTRO dia no sale como 'en turno': dice que no marco su salida. De un dia anterior, sus marcas de ese dia.
+  const linea = [], pon = (i, n, t) => { if (i) linea.push(el('span', { text: ' · ' })); linea.push(el('b', { text: n })); linea.push(el('span', { text: ': ' + t })); };
+  if (otro) marcasDiaVer(fv, dv).forEach((x, i) => pon(i, x.n, x.texto));
+  else turnosVer().forEach((x, i) => pon(i, x.n, x.e.cerradoSolo ? 'su turno del ' + fechaBonita(x.e.dia) + ' se cerró solo (la hora de salida la pone gerencia)' : x.e.deOtroDia ? 'no marcó su salida del ' + fechaBonita(x.e.dia) : textoTurno(x.e)));
+  c.appendChild(linea.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: otro ? 'Ese día nadie marcó su entrada.' : 'Nadie ha marcado su entrada hoy.' }));
+  // (David, 21/12 22:11) lo vendido ese dia por cada vendedora. (22/12) La semana contra la meta va en su pestana: Metas.
+  const pv = porVendedoraVer(r);
+  if (pv.length) c.appendChild(el('div', { class: 'porvend', id: 'verPorVend' }, [el('div', { class: 'pie', text: otro ? 'Vendido ese día por vendedora' : 'Vendido hoy por vendedora' })].concat(
+    pv.map(x => el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })])))));
+  alFinal();
 }
 // las franjas de la supervision
 function franjasVer(franja) {
@@ -870,14 +1090,15 @@ function abrirCatalogo() {
   document.body.appendChild(a); a.click(); a.remove();
 }
 function verVista(id) {
-  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCat', 'vCaja', 'vInv'].forEach(v => ver($(v), v === id));      // (W4.5) vCaja: la caja, en su pestana
-  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCat' || id === 'vCaja' || id === 'vInv';
+  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCat', 'vCaja', 'vMetas', 'vInv'].forEach(v => { const e = $(v); if (e) ver(e, v === id); });      // (W4.5) vCaja: la caja, en su pestana
+  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCat' || id === 'vCaja' || id === 'vMetas' || id === 'vInv';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
   verPestanas();                                               // Inventario, solo con gerente en la lista, con la clave de gerencia o en modo prueba; la venta, si el aparato vende
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
   if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
   if (id === 'vInv') pintarInv();
+  if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla
 }
 
 // --------------------------------------------------------------------------------------------------- camara y QR
@@ -1166,7 +1387,7 @@ async function iniciar() {
   $('cabVend').addEventListener('click', () => { if (SOLO_VER || !ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
   $('cabMandar').addEventListener('click', () => { if (SOLO_VER) { actualizarVer(true); return; } mandar(true); bajar(true); });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (SOLO_VER) { if (v === 'vHoy' || v === 'vCaja') { verVista(v); pintarTodo(); } return; } if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (SOLO_VER) { if (v === 'vHoy' || v === 'vCaja' || v === 'vMetas') { verVista(v); pintarTodo(); } return; } if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
   $('catAbrir').addEventListener('click', abrirCatalogo);      // (CAT)
   $('quienGerencia').addEventListener('click', invEntrar);
   invIniciar();                                             // los botones de Inventario (22/11)
@@ -1178,8 +1399,9 @@ async function iniciar() {
     if (S.cfg && S.filas.some(f => f.estado === 'pendiente')) mandar();
     aplicarVersionNueva();
     if (S.cfg && S.permiso && S.permiso.estado !== 'OTRA' && S.permiso.estado !== 'RARO' && !S.pidiendo && !S.permisoT) pedirPermiso();      // (W4.0) por si la pregunta del permiso se quedo sin programar (lo que no se arregla preguntando, solo con su boton)
-    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
-    if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja'))) pintarTodo();     // paso la medianoche con la pantalla abierta
+    if (S.cfg && !ventaSePuede() && (vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vMetas') || vistaAbierta('vQuien'))) alCambiarPermisos();   // dejo de vender con una hoja abierta
+    if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja') || vistaAbierta('vMetas'))) pintarTodo();     // paso la medianoche con la pantalla abierta
+    if (S.cfg && S.verDia && diaVista() === hoy()) pintarTodo();      // (22/12) el dia anterior que se miraba en la tienda vuelve solo a hoy
   }, MIRAR_CADA_MS);
   setInterval(() => { if (S.cfg && !document.hidden && !SOLO_VER) bajar(); }, BAJAR_CADA_MS);      // (SUP) la de ver lleva su propio ritmo (abajo)
   if (SOLO_VER) {      // (SUP)
@@ -1220,7 +1442,8 @@ window.__estado = () => ({
   // (W4.0) el alta: el modo del aparato, lo que la lista dice de el, si pide o espera permiso y si tiene secreto (el secreto, NUNCA)
   modo: S.cfg ? (S.cfg.modo || '') : '', conClave: !!(S.cfg && S.cfg.clave), lista: S.meta.lista || null, enLista: enLista(), venta: ventaSePuede(), inventario: invSePuede(),
   permiso: S.permiso ? S.permiso.estado : '', espera: S.espera ? { codigo: S.espera.dispositivo, que: S.espera.que, n: S.espera.n } : null, conSecreto: N.secretoValido(_secreto),
-  tiendaLista: S.tiendaLista || '', mundoMalo: S.mundoMalo || ''      // (W4.4)
+  tiendaLista: S.tiendaLista || '', mundoMalo: S.mundoMalo || '',      // (W4.4)
+  verDia: S.verDia || '', semana: S.semana ? { lunes: S.semana.lunes, dias: Object.keys(S.semana.dias), trayendo: !!S.semana.trayendo } : null      // (22/12)
 });
 window.__filas = () => S.filas.filter(f => !f.deFuera).map(f => Object.assign({}, f));       // las de esta tablet
 window.__filasTodas = () => S.filas.map(f => Object.assign({}, f));                          // y con las traidas de la otra
