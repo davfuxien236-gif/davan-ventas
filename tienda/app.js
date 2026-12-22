@@ -55,6 +55,8 @@ function ver(e, si) { e.classList.toggle('oculto', !si); }
 function vaciar(e) { while (e.firstChild) e.removeChild(e.firstChild); }
 function pesos(x) { const s = M.dinero(Number(x) || 0); return s.slice(-3) === '.00' ? s.slice(0, -3) : s; }
 function hoy() { return N.fechaMx(Date.now()).dia; }
+// (David, 22/12 12:07) la hora de ahora, para el cierre solo del turno (desde las 02:00, el turno de un dia anterior ya no esta abierto)
+function horaAhora() { return (typeof window !== 'undefined' && window.__horaPrueba) || N.fechaMx(Date.now()).hora; }
 function diaMenos(dia, n) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10)) - n * 86400000); return d.toISOString().slice(0, 10); }
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 function lunesDe(dia) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10))); return diaMenos(dia, (d.getUTCDay() + 6) % 7); }
@@ -85,7 +87,7 @@ function textoDiaSinTraer(d) {
 }
 function textoTraidoDia(d) { const t = diaTraidoVer(d); return t ? 'Traído a las ' + N.fechaMx(t.ms).hora.slice(0, 5) + (t.truncada ? ' (ese día tiene más de 400 filas: puede faltar algo)' : '') + '.' : textoDiaSinTraer(d); }
 // W3, el dia: el turno de quien vende, la caja de hoy (con lo que dijo el servidor) y el arqueo que se ensena
-function turnoDe(nombre) { return N.estadoTurno(S.filas, nombre, hoy()); }
+function turnoDe(nombre) { return N.estadoTurno(S.filas, nombre, hoy(), horaAhora()); }
 function vivoHoy() { return (S.meta.vivo && S.meta.vivo.hoy) || null; }
 function cajaHoy() { return N.estadoCaja(S.filas, vivoHoy(), hoy()); }
 function arqueoHoy(contado) { const ec = cajaHoy(); return N.arqueo(S.filas, hoy(), contado, ec.inicio && !ec.inicio.aqui ? ec.inicio.monto : undefined); }
@@ -95,7 +97,7 @@ function hayOtraTablet() {
   return deFueraHoy() > 0 || !!(h && h.dia === hoy() && Array.isArray(h.aparatos) && h.aparatos.some(x => x && x !== m));
 }
 function textoTurno(e) {
-  const de = e.deOtroDia ? ' del ' + fechaBonita(e.dia) : '';
+  const de = (e.deOtroDia || e.cruza) ? ' del ' + fechaBonita(e.dia) : '';
   if (e.estado === 'dentro') return 'en turno desde las ' + e.hora.slice(0, 5) + de;
   if (e.estado === 'pausa') return 'en pausa desde las ' + e.hora.slice(0, 5) + de;
   return (e.hora && e.dia === hoy()) ? 'salió a las ' + e.hora.slice(0, 5) : 'sin entrada hoy';
@@ -853,12 +855,13 @@ async function actualizarVer(aMano, traer) {
 // quien esta en la tienda: de las marcas de turno que el telefono ha traido (las de hoy, y un turno que quedo abierto de otro dia)
 function turnosVer() {
   const nombres = []; S.filas.forEach(f => { if (f.clase === 'TURNO' && f.vendedora && nombres.indexOf(f.vendedora) < 0) nombres.push(f.vendedora); });
-  return nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()));
+  // (22/12) el turno de AYER que se cerro solo sale (solo al dia siguiente) en el renglon de turnos de la supervision; nunca en la cabecera
+  return nombres.map(n => ({ n, e: turnoDe(n) })).filter(x => x.e.estado !== 'fuera' || (x.e.hora && x.e.dia === hoy()) || (x.e.cerradoSolo && x.e.dia === diaMenos(hoy(), 1)));
 }
 // (David, 21/12) en la cabecera, al lado de la tienda: LA VENDEDORA QUE ESTA EN TURNO AHORA (si son dos, las dos; en pausa, lo dice). Si ya
 // no hay nadie, la ultima que salio hoy y a que hora. Si el telefono todavia no sabe como va el dia (no ha podido preguntar hoy), nada.
 function textoVendVer() {
-  const ts = turnosVer().filter(x => !x.e.deOtroDia), dentro = ts.filter(x => x.e.estado !== 'fuera');      // (David, 22/12) un turno que quedo abierto OTRO dia no es estar en turno hoy
+  const ts = turnosVer().filter(x => !x.e.deOtroDia && !x.e.cerradoSolo), dentro = ts.filter(x => x.e.estado !== 'fuera');      // (David, 22/12) un turno que quedo abierto OTRO dia no es estar en turno hoy
   if (dentro.length) return dentro.map(x => x.n + (x.e.estado === 'pausa' ? ' (en pausa)' : '')).join(' y ');
   if (ts.length) { const u = ts.slice().sort((a, b) => (a.e.hora < b.e.hora ? -1 : a.e.hora > b.e.hora ? 1 : 0)).pop(); return u.n + ' · salió ' + u.e.hora.slice(0, 5); }
   const ms = S.meta.bajadoMs || 0, alDia = !!ms && N.fechaMx(ms).dia === hoy() && !N.otrosDeHoy(vivoHoy(), S.filas, S.cfg.dispositivo, marca()).faltan;
@@ -1032,7 +1035,7 @@ function pintarVerCab(r) {
   // turno que quedo abierto OTRO dia no sale como 'en turno': dice que no marco su salida. De un dia anterior, sus marcas de ese dia.
   const linea = [], pon = (i, n, t) => { if (i) linea.push(el('span', { text: ' · ' })); linea.push(el('b', { text: n })); linea.push(el('span', { text: ': ' + t })); };
   if (otro) marcasDiaVer(fv, dv).forEach((x, i) => pon(i, x.n, x.texto));
-  else turnosVer().forEach((x, i) => pon(i, x.n, x.e.deOtroDia ? 'no marcó su salida del ' + fechaBonita(x.e.dia) : textoTurno(x.e)));
+  else turnosVer().forEach((x, i) => pon(i, x.n, x.e.cerradoSolo ? 'su turno del ' + fechaBonita(x.e.dia) + ' se cerró solo (la hora de salida la pone gerencia)' : x.e.deOtroDia ? 'no marcó su salida del ' + fechaBonita(x.e.dia) : textoTurno(x.e)));
   c.appendChild(linea.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: otro ? 'Ese día nadie marcó su entrada.' : 'Nadie ha marcado su entrada hoy.' }));
   // (David, 21/12 22:11) lo vendido ese dia por cada vendedora. (22/12) La semana contra la meta va en su pestana: Metas.
   const pv = porVendedoraVer(r);

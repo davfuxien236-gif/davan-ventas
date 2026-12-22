@@ -497,8 +497,12 @@
     return fin([], [hecho(ctx, 'EFECTIVO', b.tipo, { monto: M.red2(m), notas: limpio(con + (det ? ': ' + det : '')) })]);
   }
   /* TURNO: tipo ENTRADA, PAUSA, REGRESO o SALIDA. 'est' es lo que dice estadoTurno de esa vendedora: { estado: 'fuera',
-     'dentro' o 'pausa', deOtroDia }. Un turno que quedo abierto OTRO dia no se cierra solo (lo lista el corte): la
-     vendedora puede marcar su SALIDA (el turno que cruza la medianoche) o una ENTRADA nueva. */
+     'dentro' o 'pausa', deOtroDia, cruza, cerradoSolo }.
+     (David, 22/12 12:07) EL CIERRE SOLO: 'a partir de las 2 de la manana es totalmente un cierre automatico'. Un turno que sigue
+     abierto de un dia anterior se da por CERRADO desde las 02:00 del dia siguiente (estado 'fuera' y cerradoSolo: la que llega
+     marca su ENTRADA como cualquier dia; la hora de salida que falta la pone el sistema o gerencia). Antes de las 02:00 sigue
+     siendo SU turno (cruza: el que pasa de la medianoche) y puede pausar o marcar su salida. Eso, cuando estadoTurno recibe la
+     hora de ahora; sin ella, como antes (deOtroDia: SALIDA o ENTRADA nueva). */
   var PASOS = { fuera: ['ENTRADA'], dentro: ['PAUSA', 'SALIDA'], pausa: ['REGRESO', 'SALIDA'] };
   function pasosDeTurno(est) {
     var e = (est && est.estado) || 'fuera', ps = (PASOS[e] || PASOS.fuera).slice();
@@ -514,8 +518,13 @@
     }
     return fin([], [hecho(ctx, 'TURNO', tipo, {})]);
   }
-  /* el turno de una vendedora en esta tablet, de su ultima fila TURNO (del dia que sea) */
-  function estadoTurno(filas, vendedora, hoy) {
+  var CIERRE_SOLO_HORA = '02:00';
+  function diaAntes(d) {
+    var u = new Date(Date.UTC(+txt(d).slice(0, 4), +txt(d).slice(5, 7) - 1, +txt(d).slice(8, 10)) - 86400000);
+    return u.getUTCFullYear() + '-' + p2(u.getUTCMonth() + 1) + '-' + p2(u.getUTCDate());
+  }
+  /* el turno de una vendedora en esta tablet, de su ultima fila TURNO (del dia que sea). hora = la de ahora ('HH:MM' o 'HH:MM:SS') */
+  function estadoTurno(filas, vendedora, hoy, hora) {
     var ult = null;
     filas.forEach(function (f) {
       if (f.clase !== 'TURNO' || f.vendedora !== vendedora) return;
@@ -523,6 +532,10 @@
     });
     if (!ult) return { estado: 'fuera', deOtroDia: false, dia: '', hora: '' };
     var e = (ult.tipo === 'ENTRADA' || ult.tipo === 'REGRESO') ? 'dentro' : ult.tipo === 'PAUSA' ? 'pausa' : 'fuera';
+    if (e !== 'fuera' && hora && txt(ult.dia) < txt(hoy)) {      // (22/12) el cierre solo: abierto de un dia anterior
+      if (ult.dia === diaAntes(hoy) && txt(hora).slice(0, 5) < CIERRE_SOLO_HORA) return { estado: e, deOtroDia: false, cruza: true, dia: ult.dia, hora: ult.hora };
+      return { estado: 'fuera', deOtroDia: false, cerradoSolo: true, dia: ult.dia, hora: ult.hora };
+    }
     return { estado: e, deOtroDia: e !== 'fuera' && ult.dia !== hoy, dia: ult.dia, hora: ult.hora };
   }
   /* CAJA: b = { tipo: 'INICIO' | 'FIN', monto, propuesto (INICIO: el ultimo Fin), notas } */
@@ -642,11 +655,11 @@
 
   /* ---------------------------------------------------------------------------------------------- el dia (W3) */
   /* LAS VENDEDORAS Y SU TURNO, en el orden de la lista publicada ([[nombre, etiqueta]]):
-     [{ nombre, etiqueta, estado: 'fuera' | 'dentro' | 'pausa', deOtroDia, dia, hora }] */
-  function turnos(filas, vendedoras, hoy) {
+     [{ nombre, etiqueta, estado: 'fuera' | 'dentro' | 'pausa', deOtroDia, cruza, cerradoSolo, dia, hora }] (hora = la de ahora) */
+  function turnos(filas, vendedoras, hoy, hora) {
     return (vendedoras || []).map(function (v) {
-      var e = estadoTurno(filas, v[0], hoy);
-      return { nombre: txt(v[0]), etiqueta: txt(v[1]), estado: e.estado, deOtroDia: e.deOtroDia, dia: e.dia, hora: e.hora };
+      var e = estadoTurno(filas, v[0], hoy, hora);
+      return { nombre: txt(v[0]), etiqueta: txt(v[1]), estado: e.estado, deOtroDia: e.deOtroDia, cruza: !!e.cruza, cerradoSolo: !!e.cerradoSolo, dia: e.dia, hora: e.hora };
     });
   }
   /* las marcas de turno de una vendedora en un dia, en su orden: [{ tipo, hora }] */
