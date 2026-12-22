@@ -421,7 +421,7 @@ function fTurno() {
   const salir = async () => {
     const c = cajaHoy();
     if (!(c.abierta && !c.cerrada)) return marcar('SALIDA');
-    const otras = N.sigueEnTurno(N.turnos(S.filas, S.meta.vendedoras || [], hoy()), nombre);
+    const otras = N.sigueEnTurno(N.turnos(S.filas, S.meta.vendedoras || [], hoy(), horaAhora()), nombre);
     enHojaCon('La caja de hoy sigue abierta. ' + (otras.length ? 'Sigue en turno ' + otras.join(' y ') + '.' : 'En esta tablet no queda nadie más en turno: si hoy ya no se vende, ciérrala antes de salir.'), [
       el('button', { type: 'button', id: 'salirCerrar', text: 'Cerrar la caja', onclick: () => { if (!S.guardando) { cerrarHoja(); cerrarCaja(); } } }),
       alTocar(el('button', { type: 'button', id: 'salirSinCerrar', text: 'Salir sin cerrarla' }), () => marcar('SALIDA'))]);
@@ -432,7 +432,7 @@ function fTurno() {
   const botones = orden.map(p => alTocar(el('button', { type: 'button', class: e.deOtroDia && p !== 'ENTRADA' ? '' : 'primario', 'data-paso': p, text: textoPaso(p) }), () => (p === 'SALIDA' ? salir() : marcar(p))));
   hoja(nombre, [
     el('p', { id: 'turnoEstado', text: nombre + ': ' + textoTurno(e) + '.' }),
-    e.deOtroDia ? el('div', { class: 'franja ambar' }, [el('span', { text: 'Ese turno quedó sin salida y no se cierra solo. Si hoy empiezas turno, marca tu entrada de hoy: la hora de salida que falta la pone gerencia.' })]) : null,
+    e.deOtroDia ? el('div', { class: 'franja ambar' }, [el('span', { text: 'Ese turno quedó sin salida. Si hoy empiezas turno, marca tu entrada de hoy: la hora de salida que falta la pone gerencia.' })]) : null,
     marcas.length ? el('p', { class: 'pie', id: 'turnoMarcas', text: 'Hoy: ' + marcas.map(m => m.hora.slice(0, 5) + ' ' + m.tipo.toLowerCase()).join(' · ') }) : null,
     el('div', { class: 'menu', id: 'turnoPasos' }, botones),
     el('div', { class: 'acciones' }, [
