@@ -14,6 +14,11 @@ const PERFIL = { letrero: 'SUPERVISIÓN · SOLO VER', servidor: "https://script.
 // esta a la vista. (21/12) Cada llamada deja una linea en el REGISTRO del LIBRO de la tienda: por eso 5 min y no 2 (Cowork), y por eso aqui
 // no corre ademas el 'bajar' de cada BAJAR_CADA_MS de la pantalla de venta.
 const SOLO_VER = !!PERFIL.ver, VER_CADA_MS = 300000, VER_AL_VOLVER_MS = 60000;
+// (David, 21/12 22:11 y 22/12 08:49) LAS METAS DE TEMPORADA ALTA SON POR VENDEDORA Y POR SEMANA (de lunes a domingo, como la nomina).
+// Van aqui mientras el extremo no las publique. En la supervision solo ensenan el AVANCE de lo vendido contra la meta: el sueldo y
+// la comision los calcula el sistema (dependen de horas y topes) y aqui no se calculan.
+const METAS_SEMANA = { 'Rinconcito': [{ meta: 30000, pct: 7 }], 'Zipolite': [{ meta: 12000, pct: 6 }, { meta: 15000, pct: 7 }] };
+const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
 const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
 const S = {
@@ -51,6 +56,7 @@ function pesos(x) { const s = M.dinero(Number(x) || 0); return s.slice(-3) === '
 function hoy() { return N.fechaMx(Date.now()).dia; }
 function diaMenos(dia, n) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10)) - n * 86400000); return d.toISOString().slice(0, 10); }
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+function lunesDe(dia) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10))); return diaMenos(dia, (d.getUTCDay() + 6) % 7); }
 function fechaBonita(dia) { const d = new Date(Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10))); return DIAS[d.getUTCDay()] + ' ' + dia.slice(8, 10) + '/' + dia.slice(5, 7); }
 let _avisoT = null;
 function aviso(t, ms) { const a = $('aviso'); a.textContent = t; ver(a, true); clearTimeout(_avisoT); _avisoT = setTimeout(() => ver(a, false), ms || 3500); }
@@ -668,7 +674,7 @@ function elegirTicketParaAnadir() {
 }
 
 // ------------------------------------------------------------------------------------------- lo de hoy y la caja
-// (SUP; David, 21/12) LOS CODIGOS A LA VISTA EN LA SUPERVISION. De una linea: su codigo y si se vendio SIN CODIGO. La marca de la venta sin
+// (David, 21/12) LAS MARCAS DE LO DE HOY (en todas las pantallas) Y LOS CODIGOS (solo en la supervision). De una linea: su codigo y si se vendio SIN CODIGO. La marca de la venta sin
 // codigo es la del contrato (v3, 5 i): sus notas empiezan por 'proveedor: '; y tambien cuenta una prenda que sale (venta, apartado, lo que
 // se lleva en un cambio) con el codigo vacio. Si la vendedora escribio el codigo de la etiqueta, se ensena como escrito.
 function codigoVer(l) {
@@ -708,13 +714,13 @@ function pintarHoy() {
     }
     const t = x.t;
     const mal = t.lineas.some(l => l.estado === 'rechazada'), provs = N.proveedoresDe(t.lineas, S.cat);
-    const cv = SOLO_VER ? codigosVer(t) : null;      // (David, 21/12) en la supervision: los codigos del ticket, y si algo se vendio sin codigo
+    const cv = codigosVer(t);      // (David, 21/12) las marcas SIN CODIGO y DESCUENTO van en todas las pantallas (15:35: tambien en la de venta); los codigos, solo en la supervision
     const deQuien = provs.length ? el('span', { class: 'provs' }, provs.slice(0, 3).map(chipProv).concat(provs.length > 3 ? ['+' + (provs.length - 3)] : [])) : null;
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
-      el('span', { class: 'abajo' }, [cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, cv && descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
-        cv && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
+      el('span', { class: 'abajo' }, [cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
+        SOLO_VER && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
         (t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
         el('span', { class: 'marca ' + (t.deFuera ? 'fuera' : mal ? 'mal' : t.pendientes ? 'pend' : 'env'), text: t.deFuera ? 'de la otra tablet' : mal ? 'no aceptado' : t.pendientes ? 'por mandar' : 'mandado' }),
         deQuien])])]));
@@ -789,6 +795,7 @@ async function actualizarVer(aMano, traer) {
   finally {
     S.actualizando = false; pintarTodo();
     if (aMano) aviso((S.meta.bajadoMs || 0) > antes ? (S.filas.length > n0 ? 'Actualizado: ' + (S.filas.length - n0) + ' fila(s) nuevas' : 'Ya estaba al día') : 'No se pudo actualizar ahora');
+    traerSemana().then(c => { if (c) pintarTodo(); }).catch(() => {});      // (22/12) los dias anteriores de la semana, por detras
   }
 }
 // quien esta en la tienda: de las marcas de turno que el telefono ha traido (las de hoy, y un turno que quedo abierto de otro dia)
@@ -805,6 +812,70 @@ function textoVendVer() {
   const ms = S.meta.bajadoMs || 0, alDia = !!ms && N.fechaMx(ms).dia === hoy() && !N.otrosDeHoy(vivoHoy(), S.filas, S.cfg.dispositivo, marca()).faltan;
   return alDia ? 'Sin vendedora en turno' : '';
 }
+// (David, 21/12 22:11) LO VENDIDO HOY POR CADA VENDEDORA, para el resumen de la supervision: sus tickets sin anular y su neto, con la
+// misma cuenta que la 'venta neta del dia' (M.netos de cada ticket): la suma de todas es esa venta neta. De mayor a menor.
+function porVendedoraVer(r) {
+  const por = Object.create(null), orden = [];
+  r.tickets.forEach(t => {
+    if (t.anulado) return;
+    const v = String(t.vendedora || '').trim() || 'Sin nombre';
+    if (!por[v]) { por[v] = { n: v, tickets: 0, neto: 0 }; orden.push(por[v]); }
+    por[v].tickets++; M.netos(t.lineas).forEach(u => { por[v].neto += u; });
+  });
+  orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; });
+  return orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1));
+}
+// (David, 22/12) LA SEMANA DE CADA VENDEDORA (del lunes a hoy) CONTRA SU META. Los dias anteriores de la semana se piden al servidor
+// con 'dia' (uno por cada dia, una vez; se repiten como mucho cada hora); lo de hoy es lo que el telefono ya trae. Nada se guarda.
+function diasSemanaVer() { const out = []; for (let d = lunesDe(hoy()); d < hoy(); d = diaMenos(d, -1)) out.push(d); return out; }
+async function traerSemana() {
+  if (!SOLO_VER || !S.cfg || !enRed() || S.sinDia || S.permiso || S.mundoMalo || (S.parado && S.error)) return false;
+  const l = lunesDe(hoy());
+  if (!S.semana || S.semana.lunes !== l) S.semana = { lunes: l, dias: Object.create(null), trayendo: false };
+  if (S.semana.trayendo) return false;
+  S.semana.trayendo = true; let algo = false;
+  try {
+    for (const d of diasSemanaVer()) {
+      const t = S.semana.dias[d];
+      if (t && Date.now() - t.ms < SEMANA_REFRESCO_MS) continue;
+      let r = null;
+      try { r = await llamar('dia', { dia: d }, 20000); } catch (e) { r = null; }
+      await alResponder(r);
+      if (!r || !r.ok || !Array.isArray(r.filas) || r.dia !== d) break;      // se reintenta en la siguiente puesta al dia
+      S.semana.dias[d] = { filas: N.unirDia([], r, S.cfg.dispositivo), ms: Date.now(), truncada: !!r.truncada };
+      algo = true;
+    }
+  } catch (e) {}
+  finally { S.semana.trayendo = false; }
+  return algo;
+}
+function semanaVer(rHoy) {
+  const l = lunesDe(hoy()), por = Object.create(null), orden = [], faltan = [];
+  let truncada = false;
+  const suma = r => r.tickets.forEach(t => {
+    if (t.anulado) return;
+    const v = String(t.vendedora || '').trim() || 'Sin nombre';
+    if (!por[v]) { por[v] = { n: v, tickets: 0, neto: 0 }; orden.push(por[v]); }
+    por[v].tickets++; M.netos(t.lineas).forEach(u => { por[v].neto += u; });
+  });
+  diasSemanaVer().forEach(d => {
+    const t = S.semana && S.semana.lunes === l ? S.semana.dias[d] : null;
+    if (!t) { faltan.push(d); return; }
+    if (t.truncada) truncada = true;
+    suma(N.resumen(t.filas, d, '', ''));
+  });
+  suma(rHoy);
+  orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; });
+  return { lunes: l, domingo: diaMenos(l, -6), filas: orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1)), faltan, truncada };
+}
+// lo que dice de la meta: cuanto le falta para la siguiente y, si ya paso alguna, cual (lo que lleva lo dice la barra)
+function textoMetaVer(neto, metas) {
+  if (!metas.length) return '';
+  const hechas = metas.filter(m => neto >= m.meta), sig = metas.find(m => neto < m.meta), u = hechas[hechas.length - 1];
+  if (!sig) return 'Meta alcanzada: ' + pesos(u.meta) + ' (' + u.pct + ' %)';
+  const falta = 'altan ' + pesos(sig.meta - neto) + ' para ' + pesos(sig.meta) + ' (' + sig.pct + ' %)';
+  return u ? 'Ya pasó ' + pesos(u.meta) + ' (' + u.pct + ' %) · f' + falta : 'F' + falta;      // sin otro porcentaje: se confundiria con el de la comision
+}
 // el resumen de arriba: cuantos tickets, la venta neta, la caja y quien esta en turno
 function pintarVerCab(r) {
   const c = $('verCab'); vaciar(c); ver(c, true);
@@ -818,6 +889,27 @@ function pintarVerCab(r) {
   const ts = turnosVer(), linea = [];
   ts.forEach((x, i) => { if (i) linea.push(el('span', { text: ' · ' })); linea.push(el('b', { text: x.n })); linea.push(el('span', { text: ': ' + textoTurno(x.e) })); });
   c.appendChild(ts.length ? el('div', { class: 'turno', id: 'verTurno' }, linea) : el('div', { class: 'pie turno', id: 'verTurno', text: 'Nadie ha marcado su entrada hoy.' }));
+  // (David, 21/12 22:11) lo vendido hoy por cada vendedora
+  const pv = porVendedoraVer(r);
+  if (pv.length) c.appendChild(el('div', { class: 'porvend', id: 'verPorVend' }, [el('div', { class: 'pie', text: 'Vendido hoy por vendedora' })].concat(
+    pv.map(x => el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })])))));
+  // (David, 22/12) la semana de cada vendedora contra su meta
+  const sv = semanaVer(r), metas = METAS_SEMANA[S.cfg.tienda] || [];
+  if (sv.filas.length || diasSemanaVer().length) {
+    const tope = metas.length ? metas[metas.length - 1].meta : 0;
+    const hs = [el('div', { class: 'pie', id: 'verSemanaTit', text: 'Semana del ' + fechaBonita(sv.lunes) + ' al ' + fechaBonita(sv.domingo) + (metas.length ? ' · meta por vendedora: ' + metas.map(m => pesos(m.meta) + ' (' + m.pct + ' %)').join(' y ') : '') })];
+    sv.filas.forEach(x => {
+      hs.push(el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })]));
+      if (tope) {
+        const lleno = el('i'); lleno.style.width = Math.max(0, Math.min(100, 100 * x.neto / tope)) + '%';
+        hs.push(el('div', { class: 'avance' + (x.neto >= tope ? ' hecha' : '') }, [el('div', { class: 'barra2' }, [lleno]), el('span', { class: 'pie', text: textoMetaVer(x.neto, metas) })]));
+      }
+    });
+    if (!sv.filas.length) hs.push(el('div', { class: 'pie', text: 'Sin ventas esta semana.' }));
+    if (sv.faltan.length) hs.push(el('div', { class: 'pie', id: 'verSemanaFalta', text: (S.semana && S.semana.trayendo ? 'Trayendo ' : 'Falta traer ') + sv.faltan.length + (sv.faltan.length === 1 ? ' día' : ' días') + ' de la semana: lo de arriba es solo una parte.' }));
+    if (sv.truncada) hs.push(el('div', { class: 'pie', text: 'Algún día de la semana tiene más de 400 filas: puede faltar algo.' }));
+    c.appendChild(el('div', { class: 'porvend semana', id: 'verSemana' }, hs));
+  }
   c.appendChild(el('div', { class: 'al' }, [el('span', { class: 'pie', id: 'verAlDia', text: textoAlDia() }),
     el('button', { type: 'button', id: 'btnVerActualizar', text: S.actualizando ? 'Actualizando…' : 'Actualizar', disabled: S.actualizando ? true : null, onclick: () => actualizarVer(true) })]));
   // (21/12) que version de la pantalla tiene este aparato (las ultimas letras del sello): para saber si ya tomo la nueva

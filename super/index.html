@@ -191,6 +191,15 @@
   #verCab .num b { display:block; font-size:24px; line-height:1.15; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   #verCab .num span { color:var(--suave); font-size:14px; }
   #verCab .turno { margin-top:10px; font-size:16px; overflow-wrap:anywhere; }
+  #verCab .porvend { margin-top:12px; }
+  #verCab .porvend .fila { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:baseline; padding:6px 0; border-top:1px solid var(--linea); font-size:16px; }
+  #verCab .porvend .fila b { overflow-wrap:anywhere; }
+  #verCab .porvend .m { font-weight:700; min-width:78px; text-align:right; font-variant-numeric:tabular-nums; }
+  #verCab .semana { margin-top:16px; }
+  #verCab .semana .avance { display:grid; gap:4px; padding:0 0 9px; }
+  #verCab .semana .barra2 { height:8px; border-radius:6px; background:var(--verde2); overflow:hidden; }
+  #verCab .semana .barra2 i { display:block; height:100%; background:var(--verde); border-radius:6px; }
+  #verCab .semana .avance.hecha .pie { color:var(--verde); font-weight:700; }
   #verCab .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; }
   #verCab .al button { min-height:44px; }
   #verCab .version { margin-top:8px; font-size:12.5px; }
