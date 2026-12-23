@@ -800,6 +800,14 @@
       return !t.anulado && !t.deFuera && t.lineas.some(function (l) { return l.tipo === T.VENTA; }) && t.lineas.some(function (l) { return l.genero; });
     });
   }
+  /* (David, 23/12) ANADIR A UN TICKET QUE NO ES EL ULTIMO PIDE CONFIRMAR que es la misma clienta. El martes 22 se anadieron dos
+     prendas a un ticket de media hora antes (habia otros dos despues) y eran de otra clienta: sobro un par en la venta del dia.
+     'El ultimo' es el ticket mas reciente de hoy de ESTA tablet sin anular, sea de lo que sea (venta, apartado, cambio, mover):
+     si despues de ese ticket hubo cualquier otro, se pregunta. Sin tickets, o con un id que no esta, tambien se pregunta. */
+  function anadirPideConfirmar(res, id) {
+    var ts = ((res && res.tickets) || []).filter(function (t) { return !t.anulado && !t.deFuera; });
+    return !ts.length || vacio(id) || ts[0].ticket !== id;
+  }
   /* QUIEN MAS SIGUE EN TURNO (para preguntar por la caja al marcar la salida): los nombres de las demas que estan dentro o
      en pausa hoy en esta tablet. ts = turnos(...) */
   function sigueEnTurno(ts, nombre) {
@@ -1527,7 +1535,7 @@
     num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas,
     INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen, invMomento: invMomento, conteoContra: conteoContra,
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
-    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
+    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
     pagoAprox: pagoAprox,      /* (22/12) */
     INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
