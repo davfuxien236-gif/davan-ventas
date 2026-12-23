@@ -14,10 +14,21 @@ const PERFIL = { letrero: 'SUPERVISIÓN · SOLO VER', servidor: "https://script.
 // esta a la vista. (21/12) Cada llamada deja una linea en el REGISTRO del LIBRO de la tienda: por eso 5 min y no 2 (Cowork), y por eso aqui
 // no corre ademas el 'bajar' de cada BAJAR_CADA_MS de la pantalla de venta.
 const SOLO_VER = !!PERFIL.ver, VER_CADA_MS = 300000, VER_AL_VOLVER_MS = 60000;
+// (INV; David, 22/12 17:34) LA PAGINA DE INVENTARIO DE GERENCIA (PERFIL.inv; la arma tools/sitio.js con W2_PERFIL=inventario). Es esta misma
+// pantalla SOLO CON INVENTARIO, para instalarla aparte en los telefonos de gerencia: no vende nunca (aunque la fila del aparato diga Venta),
+// no tiene vendedora ni turno ni caja, y entra solo si su fila de la lista de David lleva Gerente. Solo llama a 'alta', 'bajar',
+// 'inventario', 'invEstado' y 'enCamino': nunca a 'subir' ni a 'dia'.
+const SOLO_INV = !!PERFIL.inv;
+// en la lista de David, que le sirve a este sitio para entrar: al de inventario, solo un Gerente; a los demas, Venta o Gerente
+const altaSirve = a => a.estado === 'ACTIVO' && (SOLO_INV ? !!a.gerente : !!(a.venta || a.gerente));
 // (David, 21/12 22:11 y 22/12 08:49) LAS METAS DE TEMPORADA ALTA SON POR VENDEDORA Y POR SEMANA (de lunes a domingo, como la nomina).
 // Van aqui mientras el extremo no las publique. En la supervision solo ensenan el AVANCE de lo vendido contra la meta: el sueldo y
 // la comision los calcula el sistema (dependen de horas y topes) y aqui no se calculan.
-const METAS_SEMANA = { 'Rinconcito': [{ meta: 30000, pct: 7 }], 'Zipolite': [{ meta: 12000, pct: 6 }, { meta: 15000, pct: 7 }] };
+// (David, 22/12 09:52 y 17:34) CON QUE SE HACE LA CUENTA APROXIMADA DE LO QUE LLEVA GANADO CADA UNA (pestana Metas): lo que se paga la hora,
+// la comision ordinaria (%), su tope por jornada, las horas de una jornada, desde cuanto un ticket es PLUS y su comision (%). Son las de
+// fabrica de la biblioteca y las que dijo David; lo que se PAGA lo calcula la nomina con las de PARAMETROS.
+const PAGO_SEMANA = { porHora: 50, pct: 5, tope: 500, porJornada: 8, plusDesde: 4000, pctPlus: 5 };
+const METAS_SEMANA = { 'Rinconcito': [{ meta: 30000, pct: 7 }], 'Zipolite': [{ meta: 12000, pct: 6 }, { meta: 16000, pct: 7 }] };      // (David, 22/12 14:05) 16 mil, no 15
 const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
 const VER_DIA_VUELVE_MS = 600000;        // (22/12) en la tienda, un dia anterior que se esta mirando vuelve solo a hoy a los 10 minutos
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
@@ -97,7 +108,7 @@ function hayOtraTablet() {
   return deFueraHoy() > 0 || !!(h && h.dia === hoy() && Array.isArray(h.aparatos) && h.aparatos.some(x => x && x !== m));
 }
 function textoTurno(e) {
-  const de = (e.deOtroDia || e.cruza) ? ' del ' + fechaBonita(e.dia) : '';
+  const de = ((e.deOtroDia || e.cruza) && e.dia !== hoy()) ? ' del ' + fechaBonita(e.dia) : '';      // (22/12) una marca de hoy (pasada la medianoche) no lleva 'del'
   if (e.estado === 'dentro') return 'en turno desde las ' + e.hora.slice(0, 5) + de;
   if (e.estado === 'pausa') return 'en pausa desde las ' + e.hora.slice(0, 5) + de;
   return (e.hora && e.dia === hoy()) ? 'salió a las ' + e.hora.slice(0, 5) : 'sin entrada hoy';
@@ -210,7 +221,7 @@ async function alResponder(r) {
 // Con el servidor en modo prueba la lista no cuenta: el modo prueba gana a todo.
 function enLista() { return !!(S.cfg && S.cfg.modo === 'lista' && !S.meta.sinClaves); }
 function listaAqui() { return enLista() ? (S.meta.lista || { venta: true, gerente: '' }) : null; }
-function ventaSePuede() { const l = listaAqui(); return !l || l.venta !== false; }
+function ventaSePuede() { if (SOLO_INV) return false; const l = listaAqui(); return !l || l.venta !== false; }      // (INV) la pagina de inventario no vende nunca
 // Inventario se ofrece: en modo lista, en el aparato al que David le puso gerente; si no, en uno con la clave de gerencia o, en modo
 // prueba, en cualquiera
 function invSePuede() { if (SOLO_VER) return false; const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
@@ -280,7 +291,7 @@ async function pedirPermiso(aMano) {
     if (a.modo === 'prueba') { otra = false; quitarPermiso(); }                     // el servidor volvio al modo prueba: todo como antes
     else if (a.modo === 'claves') { otra = false; S.permiso = null; }                // un servidor con claves: lo suyo es la franja de siempre
     else if (a.modo === 'lista') {
-      if (a.estado === 'ACTIVO' && (a.venta || a.gerente)) { otra = false; await pasarALista(a); }
+      if (altaSirve(a)) { otra = false; await pasarALista(a); }
       else if (a.estado === 'ACTIVO') S.permiso = { estado: 'FALTA' };
       else if (a.estado === 'PENDIENTE' || a.estado === 'CADUCADO') S.permiso = { estado: 'PENDIENTE' };
       else if (a.estado === 'LLENO' || a.estado === 'CERRADAS') S.permiso = { estado: a.estado, detalle: a.detalle };   // (W4.1) CERRADAS: David no ha abierto las altas de esta tienda; se sigue preguntando
@@ -311,8 +322,9 @@ function quitarPermiso() {
 function bajarYa(n) { if (S.bajando && n < 20) { setTimeout(() => bajarYa(n + 1), 500); return; } bajar(); }
 function textoPermiso(pm, pend) {
   const cod = S.cfg.dispositivo;
-  const guardado = SOLO_VER ? '' : pend ? ' Lo vendido se queda guardado aquí (' + pend + ' por mandar) y sale solo cuando lo apruebe.' : ' Lo que se venda se queda guardado aquí y sale solo cuando lo apruebe.';
+  const guardado = (SOLO_VER || SOLO_INV) ? '' : pend ? ' Lo vendido se queda guardado aquí (' + pend + ' por mandar) y sale solo cuando lo apruebe.' : ' Lo que se venda se queda guardado aquí y sale solo cuando lo apruebe.';
   if (pm.estado === 'PENDIENTE') return ['ambar', 'Este aparato espera el permiso de David. Dile este código: ' + cod + '.' + guardado];
+  if (pm.estado === 'FALTA' && SOLO_INV) return ['ambar', 'David ya aprobó este aparato (' + cod + '), pero falta que le ponga su Gerente en su lista.'];      // (INV) aqui la Venta no cuenta
   if (pm.estado === 'FALTA') return ['ambar', 'David ya aprobó este aparato (' + cod + '), pero falta que le marque Venta o le ponga un Gerente en su lista.' + guardado];
   if (pm.estado === 'CERRADAS') return ['ambar', 'Las altas de ' + S.cfg.tienda + ' están cerradas. Pide a David que las abra en su lista: este aparato (' + cod + ') pide su permiso solo en cuanto las abra.' + guardado];   // (W4.1)
   if (pm.estado === 'LLENO') return ['ambar', 'Hay demasiados aparatos esperando permiso' + (pm.detalle ? ' (' + pm.detalle + ')' : '') + '. Avisa a David: este aparato (' + cod + ') lo pide otra vez solo.' + guardado];
@@ -534,13 +546,13 @@ function pintarCabecera() {
   if (!S.cfg) return;
   $('cabTienda').textContent = tiendaInfo().nombre || S.cfg.tienda;
   const tv = S.vendedora ? turnoDe(S.vendedora.nombre) : null;
-  $('cabVend').textContent = SOLO_VER ? textoVendVer() : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.deOtroDia ? 'sin entrada' : tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';      // (22/12) un turno que quedo abierto OTRO dia no es estar en turno hoy
-  $('cabFecha').textContent = fechaBonita(hoy()) + (marca() && !SOLO_VER ? ' · tablet ' + marca() : '');
+  $('cabVend').textContent = SOLO_VER ? textoVendVer() : SOLO_INV ? (invGerente() || 'Sin gerente') : !ventaSePuede() ? 'Solo inventario' : S.vendedora ? S.vendedora.nombre + ' · ' + (tv.deOtroDia ? 'sin entrada' : tv.estado === 'dentro' ? 'en turno' : tv.estado === 'pausa' ? 'en pausa' : (tv.hora && tv.dia === hoy()) ? 'salió' : 'sin entrada') : 'Elegir vendedora';      // (22/12) un turno que quedo abierto OTRO dia no es estar en turno hoy
+  $('cabFecha').textContent = fechaBonita(hoy()) + (marca() && !SOLO_VER ? (SOLO_INV ? ' · aparato ' : ' · tablet ') + marca() : '');
   const con = enRed();
   $('red').textContent = con ? 'con red' : 'SIN RED: se vende igual';
   $('redPunto').classList.toggle('sin', !con);
   // (W4.5; David 12/12) con todo mandado no hay numero que leer: 'Todo mandado'; si hay algo guardado sin mandar, 'Por mandar: N'
-  const porM = S.filas.filter(f => f.estado === 'pendiente').length;
+  const porM = SOLO_INV ? invPorMandar() : S.filas.filter(f => f.estado === 'pendiente').length;      // (INV) lo suyo son los movimientos de inventario
   $('cabMandarTxt').textContent = SOLO_VER ? (S.actualizando ? 'Actualizando…' : 'Actualizar') : porM ? 'Por mandar: ' : 'Todo mandado';
   $('pendientes').textContent = SOLO_VER ? '' : porM ? String(porM) : '';
   $('cabMandar').setAttribute('data-n', String(porM));
@@ -554,19 +566,19 @@ function pintarFranjas() {
   if (S.meta.sinClaves) franja('ambar', 'MODO PRUEBA: este servidor no pide claves. Es solo para probar.');      // (W3.2)
   const pend = S.filas.filter(f => f.estado === 'pendiente').length, mal = S.filas.filter(f => f.estado === 'rechazada');
   const probar = () => el('button', { type: 'button', text: 'Probar otra vez', onclick: () => { mandar(true); bajar(true); } });
-  if (S.mundoMalo) franja('roja', textoMundo(S.mundoMalo) + ' No se manda nada: lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.',      // (W4.4)
+  if (S.mundoMalo) franja('roja', textoMundo(S.mundoMalo) + (SOLO_INV ? ' No se manda nada. Avisa a David.' : ' No se manda nada: lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.'),      // (W4.4) (INV)
     el('button', { type: 'button', id: 'mundoYa', text: 'Probar otra vez', onclick: () => bajar(true) }));
   else if (S.permiso) {      // (W4.0) el aparato pide o espera su permiso en la lista de David
     const tp = textoPermiso(S.permiso, pend);
     franja(tp[0], tp[1], el('button', { type: 'button', id: 'permisoYa', text: 'Preguntar ahora', onclick: () => pedirPermiso(true) }));
   }
-  else if (S.error === 'tienda') franja('roja', 'En la lista de David este aparato está en ' + (S.tiendaLista || 'otra tienda') + ', y aquí está preparado para ' + S.cfg.tienda + '. Lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.', probar());
+  else if (S.error === 'tienda') franja('roja', 'En la lista de David este aparato está en ' + (S.tiendaLista || 'otra tienda') + ', y aquí está preparado para ' + S.cfg.tienda + '.' + (SOLO_INV ? '' : ' Lo vendido sigue guardado aquí (' + pend + ' por mandar).') + ' Avisa a David.', probar());
   else if (S.error === 'soloInventario') franja('roja', 'David dejó este aparato solo para inventario: ya no manda ventas. Lo vendido sigue guardado aquí (' + pend + ' por mandar). Avisa a David.', probar());
   else if (S.error === 'clave') franja('roja', 'La clave de la tienda no vale. Lo que se vende se queda guardado en esta tablet (' + pend + ' por mandar). Avisa a gerencia.',
     el('button', { type: 'button', text: 'Escribir la clave', onclick: escribirClave }));
   else if (S.error === 'aparato' && S.aparatoDetalle === 'secreto') franja('roja', textoPermiso({ estado: 'OTRA' }, pend)[1], probar());      // (W4.0) en la lista, su codigo tiene otro secreto (el aparato perdio el suyo)
-  else if (S.error === 'aparato') franja('roja', 'Gerencia bloqueó esta tablet. Lo que se vende se queda guardado aquí (' + pend + ' por mandar). Avisa a gerencia.');
-  else if (S.parado && S.error) franja('roja', 'El servidor no acepta lo que manda esta tablet (' + S.error + '). Lo vendido sigue guardado aquí (' + pend + '). Avisa a gerencia.',
+  else if (S.error === 'aparato') franja('roja', SOLO_INV ? 'David bloqueó este aparato en su lista: no manda ni recibe nada. Avisa a David.' : 'Gerencia bloqueó esta tablet. Lo que se vende se queda guardado aquí (' + pend + ' por mandar). Avisa a gerencia.', SOLO_INV ? probar() : null);      // (INV)
+  else if (S.parado && S.error) franja('roja', SOLO_INV ? 'El servidor no acepta este aparato (' + S.error + '). Avisa a David.' : 'El servidor no acepta lo que manda esta tablet (' + S.error + '). Lo vendido sigue guardado aquí (' + pend + '). Avisa a gerencia.',
     el('button', { type: 'button', text: 'Probar otra vez', onclick: () => mandar(true) }));
   else if (S.error && pend && S.error !== 'sin red') franja('ambar', 'Hay ' + pend + ' fila(s) guardadas aquí sin mandar (' + S.error + (S.error === 'sin respuesta' && S.fallo ? ': ' + S.fallo : '') + '). Se mandan solas cuando conteste el servidor.');
   if (mal.length) franja('roja', 'El servidor no aceptó ' + mal.length + ' fila(s) (' + (mal[0].motivo || 'sin motivo') + '). Siguen guardadas en esta tablet: avisa a gerencia.');
@@ -584,7 +596,7 @@ function pintarFranjas() {
         pintarTodo();
       } }) : null);
   }
-  if (!ventaSePuede()) franja('azul', 'Este aparato es solo de inventario: aquí no se vende.');      // (W4.0)
+  if (!ventaSePuede() && !SOLO_INV) franja('azul', 'Este aparato es solo de inventario: aquí no se vende.');      // (W4.0) (INV) en su pagina lo dice el letrero
   if (S.vendedora && ventaSePuede()) {      // W3: el turno de quien vende y la caja de hoy
     const tv = turnoDe(S.vendedora.nombre);
     if (tv.deOtroDia) franja('ambar', S.vendedora.nombre + ': tu turno del ' + fechaBonita(tv.dia) + ' quedó sin salida. Para vender hoy, marca tu entrada de hoy (la salida que falta la pone gerencia).',
@@ -930,11 +942,13 @@ function horasMin(min) { return Math.floor(min / 60) + ' h ' + String(min % 60).
 function semanaVer(rHoy) {
   const h = hoy(), l = lunesDe(h), por = Object.create(null), orden = [], faltan = [];
   let truncada = false;
-  const de = v => { const n = String(v || '').trim() || 'Sin nombre'; if (!por[n]) { por[n] = { n, tickets: 0, neto: 0, hoy: 0, min: 0, enTurno: false, sinSalida: [] }; orden.push(por[n]); } return por[n]; };
+  const de = v => { const n = String(v || '').trim() || 'Sin nombre'; if (!por[n]) { por[n] = { n, tickets: 0, neto: 0, hoy: 0, min: 0, enTurno: false, sinSalida: [], tks: [] }; orden.push(por[n]); } return por[n]; };
   const suma = (r, esHoy) => r.tickets.forEach(t => {
     if (t.anulado) return;
     const x = de(t.vendedora); x.tickets++;
-    M.netos(t.lineas).forEach(u => { x.neto += u; if (esHoy) x.hoy += u; });
+    let tn = 0;
+    M.netos(t.lineas).forEach(u => { x.neto += u; tn += u; if (esHoy) x.hoy += u; });
+    x.tks.push(Math.round(tn * 100) / 100);      // (22/12 17:34) el neto de cada ticket: los que pasan del umbral son PLUS
   });
   const horas = (filas, dia) => {
     const ns = []; filas.forEach(f => { if (f.clase === 'TURNO' && f.dia === dia && f.vendedora && ns.indexOf(f.vendedora) < 0) ns.push(f.vendedora); });
@@ -963,7 +977,9 @@ function textoMetaVer(neto, metas) {
 }
 // (David, 22/12 09:44) LA PESTANA METAS, en la supervision y en la tienda: la semana de cada vendedora (del lunes a hoy) contra la meta de
 // su tienda: lo vendido, lo que le falta, lo de hoy y las horas marcadas. Se ven todas ('que si lo puedan ver el de todas, no pasa
-// nada'). NO calcula sueldo ni comision: eso lo hace el sistema (las horas que se pagan llevan sus reglas y los ajustes de gerencia).
+// nada'). (David, 22/12 17:34: 'como va su 5%, como va su salario base') Ensena tambien, APROXIMADOS, el sueldo por las horas marcadas y la
+// comision que lleva (N.pagoAprox, la cuenta de la nomina). Lo que se PAGA lo calcula el sistema (las horas que se pagan llevan sus reglas y
+// los ajustes de gerencia): cuando el sistema publique la semana, esto ensenara lo suyo y dejara de calcular.
 function pintarMetas() {
   const c = $('metasVista');
   if (!S.cfg || !c) return;
@@ -982,6 +998,11 @@ function pintarMetas() {
     // (David, 22/12 11:04: 'no entiendo a que corresponde ese numero de hoy') dos renglones, cada uno con su nombre entero
     det.push(el('span', { class: 'pie hoy', text: 'Vendido hoy: ' + pesos(x.hoy) }));
     det.push(el('span', { class: 'pie horas', text: 'Horas marcadas en la semana: ' + horasMin(x.min) + (x.enTurno ? ' · en turno' : '') + x.sinSalida.map(d => ' · falta su salida del ' + fechaBonita(d)).join('') }));
+    // (David, 22/12 17:34) lo que lleva ganado en la semana, aproximado: su sueldo por las horas marcadas y su comision
+    const pg = N.pagoAprox({ neto: x.neto, tickets: x.tks, min: x.min }, PAGO_SEMANA, metas);
+    det.push(el('span', { class: 'pie sueldo', text: 'Salario base (aprox.): ' + pesos(pg.sueldo) }));
+    det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(pg.comision) + ' (' + pg.pct + ' %' + (pg.porMeta ? ' por meta' :
+      pg.topada ? ', con el tope de ' + pesos(pg.tope) + ' por sus horas' + (pg.plus.n ? ' más ' + (pg.plus.n === 1 ? 'su venta plus' : 'sus ' + pg.plus.n + ' ventas plus') : '') : '') + ')' }));
     hs.push(el('div', { class: 'avance' + (tope && x.neto >= tope ? ' hecha' : '') }, det));
   });
   if (!sv.filas.length) hs.push(el('div', { class: 'pie', text: 'Sin ventas ni turnos esta semana.' }));
@@ -993,7 +1014,7 @@ function pintarMetas() {
   c.appendChild(el('div', { class: 'al' }, [
     el('span', { class: 'pie', id: 'metasAlDia', text: SOLO_VER ? textoAlDia() : ds.length ? 'Días anteriores, traídos a las ' + N.fechaMx(Math.min.apply(null, ds.map(t => t.ms))).hora.slice(0, 5) + '.' : '' }),
     el('button', { type: 'button', id: 'btnMetasActualizar', text: ocupado ? 'Actualizando…' : 'Actualizar', disabled: ocupado ? true : null, onclick: actualizarMetas })]));
-  c.appendChild(el('div', { class: 'pie nota', id: 'metasNota', text: 'Las horas son las marcadas en la tablet, sin las pausas. El sueldo y la comisión los calcula el sistema.' }));
+  c.appendChild(el('div', { class: 'pie nota', id: 'metasNota', text: 'Las horas son las marcadas en la tablet, sin las pausas. El salario base y la comisión de aquí son aproximados: lo que se paga lo calcula la nómina (por medias horas y con los ajustes de gerencia).' }));
 }
 // «Actualizar» de Metas: en la supervision, la puesta al dia de siempre; en la tienda, lo de hoy de la otra tablet (si la hay) y los dias anteriores otra vez
 async function actualizarMetas() {
@@ -1240,7 +1261,7 @@ async function trasAlta(a, cfg, decir) {
     return 'para';
   }
   const cod = cfg.dispositivo;
-  if (a.estado === 'ACTIVO' && (a.venta || a.gerente)) return entrarLista(cfg, a, decir);
+  if (altaSirve(a)) return entrarLista(cfg, a, decir);
   if (a.estado === 'ACTIVO') { await ponerEspera(cfg, 'FALTA', '', a.tienda); return 'espera'; }
   if (a.estado === 'PENDIENTE' || a.estado === 'CADUCADO') { await ponerEspera(cfg, 'PENDIENTE', '', a.tienda); return 'espera'; }
   if (a.estado === 'LLENO') { await ponerEspera(cfg, 'LLENO', a.detalle, ''); return 'espera'; }
@@ -1284,7 +1305,8 @@ async function ponerEspera(cfg, que, detalle, tiendaLista) {
 function pintarEspera(nota) {
   const e = S.espera; if (!e) return;
   $('espCodigo').textContent = e.dispositivo;
-  $('espTexto').textContent = e.que === 'FALTA' ? 'David ya aprobó este aparato, pero falta que le marque Venta o le ponga un Gerente en su lista. Dile este código:' :
+  $('espTexto').textContent = e.que === 'FALTA' && SOLO_INV ? 'David ya aprobó este aparato, pero falta que le ponga su Gerente en su lista. Dile este código:' :      // (INV)
+    e.que === 'FALTA' ? 'David ya aprobó este aparato, pero falta que le marque Venta o le ponga un Gerente en su lista. Dile este código:' :
     e.que === 'LLENO' ? 'Hay demasiados aparatos esperando permiso' + (e.detalle ? ' (' + e.detalle + ')' : '') + '. Avisa a David: en cuanto haga sitio, este aparato lo pide solo. Su código:' :
     e.que === 'CERRADAS' ? 'Las altas de ' + e.tienda + ' están cerradas. Pide a David que las abra en su lista: en cuanto las abra, este aparato pide su permiso solo. Su código:' :      // (W4.1)
     'Dile este código a David. Cuando lo apruebe en su lista, esta pantalla entra sola.';
@@ -1385,7 +1407,7 @@ async function iniciar() {
   $('btnMas').addEventListener('click', abrirMas);
   $('btnCobrar').addEventListener('click', abrirCobrar);
   $('cabVend').addEventListener('click', () => { if (SOLO_VER || !ventaSePuede()) return; if (S.vendedora) fTurno(); else elegirVendedora(); });
-  $('cabMandar').addEventListener('click', () => { if (SOLO_VER) { actualizarVer(true); return; } mandar(true); bajar(true); });
+  $('cabMandar').addEventListener('click', () => { if (SOLO_VER) { actualizarVer(true); return; } mandar(true); bajar(true); if (SOLO_INV) { invMandar(true); invConsultar(); } });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
   document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (SOLO_VER) { if (v === 'vHoy' || v === 'vCaja' || v === 'vMetas') { verVista(v); pintarTodo(); } return; } if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
   $('catAbrir').addEventListener('click', abrirCatalogo);      // (CAT)
@@ -1409,6 +1431,13 @@ async function iniciar() {
     $('vConfig').querySelector('h1').textContent = 'Preparar este aparato para ver';
     setInterval(() => { if (S.cfg && !document.hidden && !S.permiso && !S.espera) actualizarVer(false); }, window.__verCadaMs || VER_CADA_MS);
   }
+  if (SOLO_INV) {      // (INV)
+    document.body.classList.add('soloInv');
+    S.sinDia = true;      // el dia de la tienda no es cosa suya: no se pide nunca
+    $('vConfig').querySelector('h1').textContent = 'Preparar este aparato para inventario';
+    $('vConfig').querySelector('p.pie').textContent = 'Se hace una sola vez y con red. El aparato pide permiso; David lo aprueba en su lista y le pone su gerente: no hay claves que escribir.';
+    const lt = document.querySelector('label[for="cfgTienda"]'); if (lt) lt.textContent = 'Tienda (una de tu región: de ahí salen las zonas)';
+  }
   pintarPerfil();      // (W4b)
   try { await cargar(); }
   catch (e) {
@@ -1430,7 +1459,7 @@ async function iniciar() {
 }
 // Para las simulaciones (no cambia nada de la pantalla):
 window.__estado = () => ({
-  perfil: PERFIL.letrero, servidorFijo: !!PERFIL.servidor, url: S.cfg ? S.cfg.url : '', soloVer: SOLO_VER, sinDia: !!S.sinDia,      // (W4b) (SUP)
+  perfil: PERFIL.letrero, servidorFijo: !!PERFIL.servidor, url: S.cfg ? S.cfg.url : '', soloVer: SOLO_VER, soloInv: SOLO_INV, sinDia: !!S.sinDia,      // (W4b) (SUP) (INV)
   cfg: S.cfg && { tienda: S.cfg.tienda, dispositivo: S.cfg.dispositivo }, marca: marca(), vendedora: S.vendedora && S.vendedora.nombre,
   pend: S.filas.filter(f => f.estado === 'pendiente').length, enviadas: S.filas.filter(f => f.estado === 'enviada' && !f.deFuera).length,
   rechazadas: S.filas.filter(f => f.estado === 'rechazada').length, total: S.filas.filter(f => !f.deFuera).length, sello: S.meta.sello, catalogoN: S.meta.catalogoN,

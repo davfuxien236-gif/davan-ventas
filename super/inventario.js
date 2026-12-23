@@ -54,7 +54,7 @@ const invCuerpoG = () => { const l = listaAqui(); return l ? { gerente: l.gerent
 // (W3.5) cada movimiento es de la clave con la que se registro: con otra clave ni se manda ni se pregunta por el
 // (W4.0) en modo lista, del gerente del aparato: con otro gerente, igual que con otra clave
 const invK = () => { const c = invCred(); return c ? N.invHuella(c) : ''; };
-const invGerente = () => { const l = listaAqui(); return (l && l.gerente) || (S.cfg && S.cfg.gerente) || ''; };
+const invGerente = () => { const l = listaAqui(); return l ? (l.gerente || '') : ((S.cfg && S.cfg.gerente) || ''); };      // (22/12) en modo lista manda su fila: sin gerente en la lista, ninguno (no el que recordaba)
 const invMio = m => N.invEsDe(m, invK());
 const invAjenos = () => invDatos().movs.filter(m => invVivo(m) && !invMio(m));
 // de los de otra clave, los que quien esta delante puede hacer suyos: solo lo que seguro no llego al servidor
@@ -270,7 +270,7 @@ function recElegirHoja(fallo) {
   });
   hoja('Recibir un traspaso', [
     fallo ? el('div', { class: 'franja ambar', id: 'recFallo' }, [el('span', { text: 'No pude bajar ahora lo que está en camino (' + fallo + ').' + (C ? ' Esta es la última lista que bajó este aparato.' : '') })]) : null,
-    ops.length ? el('ul', { class: 'elegir', id: 'recOps' }, items) : el('p', { id: 'recNada', text: C ? 'No hay ningún traspaso en camino para esta clave de gerencia.' : 'Todavía no se ha podido bajar lo que está en camino.' }),
+    ops.length ? el('ul', { class: 'elegir', id: 'recOps' }, items) : el('p', { id: 'recNada', text: C ? (listaAqui() ? 'No hay ningún traspaso en camino para este gerente.' : 'No hay ningún traspaso en camino para esta clave de gerencia.') : 'Todavía no se ha podido bajar lo que está en camino.' }),
     C ? el('p', { class: 'pie', id: 'recAl', text: 'Lo que está en camino' + (C.al ? ' (último cambio: ' + recAl(C.al) + ')' : '') + '. Sale lo que llega a las sucursales en las que recibes; primero, lo que llega a esta tienda.' }) : null,
     // (W4.5; David 12/12) lo recien aplicado tarda en salir aqui (el sistema rehace la lista despues de aplicar): se dice, y se puede buscar otra vez sin cerrar
     el('p', { class: 'pie', id: 'recTarda', text: 'Un traspaso recién aplicado tarda 1 o 2 minutos en salir aquí. Si no lo ves, toca «Buscar otra vez».' }),
@@ -455,7 +455,7 @@ function invRegistrar() {
 
 // --------------------------------------------------------------------------------------------- los movimientos
 function invChip(m) {
-  if (invVivo(m) && !invMio(m)) return ['gris', 'De otra clave'];
+  if (invVivo(m) && !invMio(m)) return ['gris', listaAqui() ? 'De otro gerente' : 'De otra clave'];
   if (m.estado === 'enviada' && m.detalle === N.INV_NO_ESTA) return ['ambar', 'No aparece'];
   if (m.estado === 'aplicada') return ['verde', 'Aplicado'];
   if (m.estado === 'revisar') return ['roja', 'Por revisar' + (m.revisar && m.revisar.length ? ' (' + m.revisar.length + ')' : '')];
@@ -507,11 +507,11 @@ function invVer(id) {
     m.estado === 'revisar' ? 'El sistema dejó líneas por revisar' + (m.detalle ? ' (' + m.detalle + ')' : '') + '. Lo que no lleva aviso sí entró. En cada línea por revisar dice qué hacer.' :
     m.estado === 'rechazada' && m.error === 'forma' && m.detalle === 'tipo' ? 'El servidor todavía no recibe ' + (m.tipo === N.INV.CONTEO ? 'conteos' : 'este tipo de movimiento') + '. No se mandó nada: devuélvelo a la lista y regístralo cuando esté listo.' :
     m.estado === 'rechazada' ? 'El servidor no lo aceptó (' + (m.error || '') + (m.detalle ? ': ' + m.detalle : '') + '). No se manda más: avisa a gerencia.' :
-    m.estado === 'enviada' && m.detalle === N.INV_NO_ESTA ? 'El servidor lo recibió, pero con esta clave de gerencia ahora no lo encuentra. No se manda otra vez solo (podría entrar dos veces): míralo en la hoja de captura de quien lo registró.' :
+    m.estado === 'enviada' && m.detalle === N.INV_NO_ESTA ? 'El servidor lo recibió, pero ' + (listaAqui() ? 'con el gerente de este aparato' : 'con esta clave de gerencia') + ' ahora no lo encuentra. No se manda otra vez solo (podría entrar dos veces): míralo en la hoja de captura de quien lo registró.' :
     m.estado === 'enviada' ? 'Recibido por el servidor. Está en la cola: el sistema lo mete al inventario en 1 o 2 minutos.' :
     'Guardado en este aparato, por mandar' + (m.error ? ' (' + invPorQue(m.error) + ')' : '') + '.';
   const ajeno = invVivo(m) && !invMio(m), vuelve = N.invPuedeVolver(m);
-  const deOtra = ajeno ? el('div', { class: 'franja azul', id: 'invVerAjeno' }, [el('span', { text: 'Se registró con otra clave de gerencia: con la de ahora ni se manda ni se pregunta por él. Sigue su camino cuando esa persona entre con la suya.' })]) : null;
+  const deOtra = ajeno ? el('div', { class: 'franja azul', id: 'invVerAjeno' }, [el('span', { text: listaAqui() ? 'Se registró con otro permiso de gerencia (otro gerente, o una clave de antes): con el de ahora ni se manda ni se pregunta por él. Sigue su camino cuando este aparato vuelva a tenerlo.' : 'Se registró con otra clave de gerencia: con la de ahora ni se manda ni se pregunta por él. Sigue su camino cuando esa persona entre con la suya.' })]) : null;
   const volver = vuelve ? el('button', { type: 'button', id: 'invVolver', text: m.tipo === N.INV.RECIBIR ? 'Quitar (no se mandó)' : 'Devolver a la lista', onclick: () => invDevolver(m.id) }) : null;
   const noVuelve = !vuelve && m.estado === 'pendiente' ? el('p', { class: 'pie', id: 'invNoVuelve', text: 'Se intentó mandar y no se sabe si llegó: por eso no se puede devolver a la lista. Se sigue mandando solo; el servidor no lo mete dos veces.' }) : null;
   const deQuien = m.gerente ? ' · ' + m.gerente : '';
@@ -547,6 +547,10 @@ function pintarInvFranjas() {
   const caja = $('invFranjas'); vaciar(caja);
   const franja = (color, t, boton) => caja.appendChild(el('div', { class: 'franja ' + color, role: color === 'roja' ? 'alert' : null }, [el('span', { text: t }), boton || null]));
   const pend = invPorMandar(), e = S.invError || '';
+  if (SOLO_INV) pintarCabecera();      // (INV) la cabecera lleva lo suyo por mandar
+  // (INV) en su pagina, un aparato al que David le quito el gerente no pasa a vender: se queda aqui, y lo dice
+  if (SOLO_INV && S.cfg && listaAqui() && !invCred() && !S.permiso) franja('roja', 'Este aparato no tiene gerente en la lista de David: así no se puede registrar nada. Pídeselo a él; en cuanto se lo ponga, toca «Probar otra vez».',
+    el('button', { type: 'button', id: 'invSinGerenteYa', text: 'Probar otra vez', onclick: () => bajar(true) }));
   if (!S.meta.zonas) franja('azul', 'Este servidor todavía no manda la lista de zonas: se usan las de siempre.');
   const aj = invAjenos(), adoptables = invAdoptables().length;
   if (aj.length) franja('azul', 'Hay ' + aj.length + (listaAqui() ? ' movimiento(s) registrados con otro permiso de gerencia (otro gerente, o una clave de antes): siguen su camino cuando este aparato vuelva a tenerlo.' : ' movimiento(s) registrados con otra clave de gerencia: siguen su camino cuando esa persona entre con la suya.') + (adoptables ? ' ' + adoptables + ' nunca se mandaron.' : ''),
