@@ -1,0 +1,14 @@
+{
+  "name": "Davan - Inventario",
+  "short_name": "Davan inventario",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f4f2",
+  "theme_color": "#5a3b6b",
+  "lang": "es-MX",
+  "icons": [
+    { "src": "./icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+  ]
+}
