@@ -1,7 +1,7 @@
 // sw.js - guarda la pantalla en la tablet para que abra sin red.
 // El extremo (otra direccion) NO pasa por aqui: las filas y el catalogo van directo.
 'use strict';
-const VERSION = 'w4-5-786e818a';
+const VERSION = 'w4-5-dc473eba';
 const PREFIJO = 'davan-tienda-';      // (W4b) el sitio de la tienda lleva otro (lo cambia tools/sitio.js): cada sitio borra SOLO sus caches viejas
 const CACHE = PREFIJO + VERSION;
 const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './modelo.js', './nucleo.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];

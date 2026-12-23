@@ -523,18 +523,23 @@
     var u = new Date(Date.UTC(+txt(d).slice(0, 4), +txt(d).slice(5, 7) - 1, +txt(d).slice(8, 10)) - 86400000);
     return u.getUTCFullYear() + '-' + p2(u.getUTCMonth() + 1) + '-' + p2(u.getUTCDate());
   }
-  /* el turno de una vendedora en esta tablet, de su ultima fila TURNO (del dia que sea). hora = la de ahora ('HH:MM' o 'HH:MM:SS') */
+  /* el turno de una vendedora en esta tablet, de su ultima fila TURNO (del dia que sea). hora = la de ahora ('HH:MM' o 'HH:MM:SS').
+     (22/12, como el CT de la biblioteca) LA JORNADA ES DEL DIA DE SU ENTRADA, no del de su ultima marca: una PAUSA o un REGRESO
+     pasada la medianoche no la cambia de dia (antes, con una marca asi y la salida olvidada, quedaba 'en turno' todo el dia
+     siguiente). Sin ENTRADA delante (o con una SALIDA en medio), el dia de la ultima marca, como antes. Lo que devuelve: dia y hora
+     son los de su ULTIMA marca, salvo en el cerrado solo, que lleva el DIA DE LA JORNADA (el de su ENTRADA). */
   function estadoTurno(filas, vendedora, hoy, hora) {
-    var ult = null;
-    filas.forEach(function (f) {
-      if (f.clase !== 'TURNO' || f.vendedora !== vendedora) return;
-      if (!ult || (f.dia + ' ' + f.hora) >= (ult.dia + ' ' + ult.hora)) ult = f;
-    });
-    if (!ult) return { estado: 'fuera', deOtroDia: false, dia: '', hora: '' };
+    var ms = [];
+    filas.forEach(function (f, i) { if (f.clase === 'TURNO' && f.vendedora === vendedora) ms.push({ k: f.dia + ' ' + f.hora, i: i, f: f }); });
+    if (!ms.length) return { estado: 'fuera', deOtroDia: false, dia: '', hora: '' };
+    ms.sort(function (a, b) { return a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i; });      // por su hora; a la misma, la de mas abajo es la ultima (como antes)
+    var ult = ms[ms.length - 1].f, diaJ = '';
+    ms.forEach(function (m) { if (m.f.tipo === 'ENTRADA') diaJ = txt(m.f.dia); else if (m.f.tipo === 'SALIDA') diaJ = ''; });
+    if (!diaJ) diaJ = txt(ult.dia);
     var e = (ult.tipo === 'ENTRADA' || ult.tipo === 'REGRESO') ? 'dentro' : ult.tipo === 'PAUSA' ? 'pausa' : 'fuera';
-    if (e !== 'fuera' && hora && txt(ult.dia) < txt(hoy)) {      // (22/12) el cierre solo: abierto de un dia anterior
-      if (ult.dia === diaAntes(hoy) && txt(hora).slice(0, 5) < CIERRE_SOLO_HORA) return { estado: e, deOtroDia: false, cruza: true, dia: ult.dia, hora: ult.hora };
-      return { estado: 'fuera', deOtroDia: false, cerradoSolo: true, dia: ult.dia, hora: ult.hora };
+    if (e !== 'fuera' && hora && diaJ < txt(hoy)) {      // (22/12) el cierre solo: una jornada abierta de un dia anterior
+      if (diaJ === diaAntes(hoy) && txt(hora).slice(0, 5) < CIERRE_SOLO_HORA) return { estado: e, deOtroDia: false, cruza: true, dia: ult.dia, hora: ult.hora };
+      return { estado: 'fuera', deOtroDia: false, cerradoSolo: true, dia: diaJ, hora: ult.hora };
     }
     return { estado: e, deOtroDia: e !== 'fuera' && ult.dia !== hoy, dia: ult.dia, hora: ult.hora };
   }
@@ -794,6 +799,14 @@
     return ((res && res.tickets) || []).filter(function (t) {
       return !t.anulado && !t.deFuera && t.lineas.some(function (l) { return l.tipo === T.VENTA; }) && t.lineas.some(function (l) { return l.genero; });
     });
+  }
+  /* (David, 23/12) ANADIR A UN TICKET QUE NO ES EL ULTIMO PIDE CONFIRMAR que es la misma clienta. El martes 22 se anadieron dos
+     prendas a un ticket de media hora antes (habia otros dos despues) y eran de otra clienta: sobro un par en la venta del dia.
+     'El ultimo' es el ticket mas reciente de hoy de ESTA tablet sin anular, sea de lo que sea (venta, apartado, cambio, mover):
+     si despues de ese ticket hubo cualquier otro, se pregunta. Sin tickets, o con un id que no esta, tambien se pregunta. */
+  function anadirPideConfirmar(res, id) {
+    var ts = ((res && res.tickets) || []).filter(function (t) { return !t.anulado && !t.deFuera; });
+    return !ts.length || vacio(id) || ts[0].ticket !== id;
   }
   /* QUIEN MAS SIGUE EN TURNO (para preguntar por la caja al marcar la salida): los nombres de las demas que estan dentro o
      en pausa hoy en esta tablet. ts = turnos(...) */
@@ -1487,6 +1500,28 @@
   }
   var EXIS_VIEJO_MS = 30 * 60000;
 
+  /* (David, 22/12 17:34) LO QUE LLEVA GANADO EN LA SEMANA, APROXIMADO, con la misma cuenta de la nomina (repComisionDe_ de la biblioteca):
+     el sueldo son sus horas por lo que se paga la hora; un ticket es PLUS si su neto (ya con descuento) pasa de 'plusDesde'; la comision
+     ordinaria es 'pct' de lo que NO es PLUS, con el tope de 'tope' por cada 'porJornada' horas; los PLUS llevan su 'pctPlus' aparte y sin
+     tope; y si alcanzo una meta, el porcentaje de esa meta sobre TODO lo vendido sustituye a las dos. Es APROXIMADO porque las horas son las
+     MARCADAS en la tablet: la nomina paga por medias horas, con el horario acordado y con los ajustes de gerencia.
+     d: { neto, tickets: [el neto de cada ticket], min: minutos marcados }; regla: { porHora, pct, tope, porJornada, plusDesde, pctPlus };
+     metas: [{ meta, pct }] de menor a mayor. Devuelve { horas, sueldo, comision, pct (el que se aplico), porMeta, topada, tope, plus: { n, venta } }. */
+  function pagoAprox(d, regla, metas) {
+    d = d || {}; regla = regla || {};
+    var neto = M.N(d.neto), horas = Math.max(0, M.N(d.min)) / 60;
+    var ventaPlus = 0, nPlus = 0;
+    (d.tickets || []).forEach(function (t) { var x = M.N(t); if (x > M.N(regla.plusDesde)) { ventaPlus += x; nPlus++; } });
+    var hecha = null;
+    (metas || []).forEach(function (m) { if (m && m.meta > 0 && neto >= m.meta) hecha = m; });      /* la mas alta que ya alcanzo */
+    var tope = (regla.porJornada > 0 ? horas / regla.porJornada : 0) * M.N(regla.tope);
+    var ord = (neto - ventaPlus) * M.N(regla.pct) / 100;
+    var comBase = Math.max(0, hecha ? neto * hecha.pct / 100 : Math.min(ord, tope));
+    var comPlus = hecha ? 0 : ventaPlus * M.N(regla.pctPlus) / 100;
+    return { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
+             topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+  }
+
   return {
     VERSION: VERSION, ENC: ENC, NUMEROS: NUMEROS, MAX_TANDA: MAX_TANDA, SIN_CLAVE: SIN_CLAVE, claveOSin: claveOSin, sinClavesDe: sinClavesDe, mundoDe: mundoDe, mundoMalo: mundoMalo,
     secretoValido: secretoValido, secretoNuevo: secretoNuevo, altaDe: altaDe, listaDe: listaDe, faltaPermiso: faltaPermiso, claveDeLista: claveDeLista, LISTA_PARAN: LISTA_PARAN,
@@ -1500,8 +1535,9 @@
     num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas,
     INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen, invMomento: invMomento, conteoContra: conteoContra,
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
-    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
+    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
+    pagoAprox: pagoAprox,      /* (22/12) */
     INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,
