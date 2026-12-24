@@ -78,7 +78,11 @@ function marca() { return S.meta.marca || ''; }
 function tiendaInfo() { return S.meta.tiendaInfo || { nombre: S.cfg ? S.cfg.tienda : '', region: '', etiqueta: '' }; }
 function listas() { return S.meta.listas || { pagos: [], generos: [], nacionalidades: [], edades: [], tipos: [] }; }
 function tiene(tipo) { return (listas().tipos || []).indexOf(tipo) >= 0; }
-function resumenHoy() { return N.resumen(S.filas, hoy(), marca(), S.cfg ? S.cfg.dispositivo : ''); }
+// (23/12) LOS TICKETS QUE GERENCIA ANULO DESDE LA MATRIZ: llegan con 'dia' (campo 'anuladas'). Los de hoy se guardan con lo traido de hoy
+// (meta.diaTraido); los de un dia anterior de la semana, con las filas de ese dia (S.semana.dias[d]). Sin ellos, todo como antes.
+function anulGHoy() { const dt = S.meta && S.meta.diaTraido; return dt && dt.dia === hoy() && Array.isArray(dt.anuladas) ? dt.anuladas : []; }
+function anulGDe(d) { if (d === hoy()) return anulGHoy(); const t = diaTraidoVer(d); return t && Array.isArray(t.anuladas) ? t.anuladas : []; }
+function resumenHoy() { return N.resumen(S.filas, hoy(), marca(), S.cfg ? S.cfg.dispositivo : '', anulGHoy()); }
 // (David, 22/12) EL DIA QUE SE MIRA en la lista: hoy o, SOLO PARA VER, un dia anterior de esta semana (del lunes a ayer; cada lunes se
 // empieza de nuevo). Sus filas se piden al servidor (traerSemana) y no se guardan. En la tienda vuelve solo a hoy a los 10 minutos y al
 // guardar cualquier cosa: lo que se vende, lo que se anula y la caja son SIEMPRE de hoy (nada de esto toca resumenHoy ni S.filas).
@@ -91,7 +95,7 @@ function diaVista() {
 function viendoOtroDia() { return diaVista() !== hoy(); }
 function diaTraidoVer(d) { return S.semana && S.semana.lunes === lunesDe(hoy()) ? (S.semana.dias[d] || null) : null; }
 function filasVista() { const d = diaVista(); if (d === hoy()) return S.filas; const t = diaTraidoVer(d); return t ? t.filas : []; }
-function resumenVista() { const d = diaVista(); return d === hoy() ? resumenHoy() : N.resumen(filasVista(), d, marca(), S.cfg ? S.cfg.dispositivo : ''); }
+function resumenVista() { const d = diaVista(); return d === hoy() ? resumenHoy() : N.resumen(filasVista(), d, marca(), S.cfg ? S.cfg.dispositivo : '', anulGDe(d)); }
 function textoDiaSinTraer(d) {
   return S.semana && S.semana.trayendo ? 'Trayendo lo del ' + fechaBonita(d) + '…' : !enRed() ? 'Sin red: lo del ' + fechaBonita(d) + ' no se puede traer ahora.' :
     'Lo del ' + fechaBonita(d) + ' todavía no se ha traído: toca otra vez el día.';
@@ -489,7 +493,7 @@ async function traerDia() {
     await alResponder(r);
     if (!r || !r.ok || !Array.isArray(r.filas)) { if (r && r.error === 'op') S.sinDia = true; return false; }   // un extremo de antes no tiene 'dia'
     const nuevas = N.unirDia(S.filas, r, S.cfg.dispositivo).map(f => (f.folio ? Object.assign(f, { conFolio: 1 }) : f));
-    const meta = { diaTraido: { dia: r.dia, hora: r.hora, n: r.filas.length, truncada: !!r.truncada, ms: Date.now() } };
+    const meta = { diaTraido: { dia: r.dia, hora: r.hora, n: r.filas.length, truncada: !!r.truncada, ms: Date.now(), anuladas: N.anuladasDe(r) } };      // (23/12) y lo que gerencia anulo
     await DB.filasPoner(nuevas, meta);
     nuevas.forEach(f => S.filas.push(f));
     S.meta.diaTraido = meta.diaTraido;
@@ -750,7 +754,7 @@ function elegirDia(d) {
 function pintarHoy() {
   if (!S.cfg) return;
   const dv = diaVista(), otro = dv !== hoy(), fv = filasVista();
-  const r = otro ? N.resumen(fv, dv, marca(), S.cfg.dispositivo) : resumenHoy(), ul = $('hoyLista'); vaciar(ul);
+  const r = otro ? N.resumen(fv, dv, marca(), S.cfg.dispositivo, anulGDe(dv)) : resumenHoy(), ul = $('hoyLista'); vaciar(ul);
   pintarDias();
   const tit = $('hoyTitulo'); if (tit) { tit.textContent = otro ? 'Lo del ' + fechaBonita(dv) + (SOLO_VER ? '' : ' · solo para ver') : 'Lo de hoy'; tit.classList.toggle('otro', otro); }
   // (W4.5; David 12/12) 'Lo de hoy' es el registro de actividad: los tickets y, entre ellos, las entradas y salidas de efectivo (el
@@ -775,7 +779,7 @@ function pintarHoy() {
       el('span', { class: 'm', text: pesos(t.total) }),
       el('span', { class: 'abajo' }, [cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
         SOLO_VER && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
-        (t.anulado ? 'ANULADO · ' : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
+        (t.anulado ? (t.porGerencia ? 'ANULADO POR GERENCIA · ' : 'ANULADO · ') : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + ' ',
         el('span', { class: 'marca ' + (t.deFuera ? 'fuera' : mal ? 'mal' : t.pendientes ? 'pend' : 'env'), text: t.deFuera ? 'de la otra tablet' : mal ? 'no aceptado' : t.pendientes ? 'por mandar' : 'mandado' }),
         deQuien])])]));
   });
@@ -787,7 +791,7 @@ function pintarHoy() {
   if (otro) {      // en la tienda, un dia anterior: solo su lista y su cuenta; la pestana Caja sigue siendo la de hoy
     const vivos = r.tickets.filter(t => !t.anulado).length;
     $('hoyPie').textContent = !diaTraidoVer(dv) ? textoDiaSinTraer(dv) :
-      (!r.tickets.length ? 'Ese día no hubo ningún ticket. ' : vivos + ' ticket(s) · venta neta ' + pesos(r.caja.netoTotal) + '. ') + 'Para volver a lo de hoy, toca «Hoy».';
+      (!r.tickets.length ? 'Ese día no hubo ningún ticket. ' : vivos + ' ticket(s) · venta neta ' + pesos(r.ventaNeta) + '. ') + 'Para volver a lo de hoy, toca «Hoy».';
     pintarCaja(); return;
   }
   $('hoyPie').textContent = !r.tickets.length ? 'Todavía no hay nada hoy en esta tablet.' :
@@ -797,7 +801,7 @@ function pintarHoy() {
 function pintarCaja(r) {
   // (22/12) en la supervision, la caja del dia que se mira; en la tienda, SIEMPRE la de hoy
   const dv = SOLO_VER ? diaVista() : hoy(), otro = dv !== hoy(), fv = otro ? filasVista() : S.filas;
-  const c = (r || (otro ? N.resumen(fv, dv, marca(), S.cfg.dispositivo) : resumenHoy())).caja, caja = $('cajaVista'); vaciar(caja);
+  const rr = r || (otro ? N.resumen(fv, dv, marca(), S.cfg.dispositivo, anulGDe(dv)) : resumenHoy()), c = rr.caja, caja = $('cajaVista'); vaciar(caja);
   const ec = otro ? N.estadoCaja(fv, null, dv) : cajaHoy(), a = otro ? N.arqueo(fv, dv, '', undefined) : arqueoHoy(''), otra = hayOtraTablet(), dt = S.meta.diaTraido;
   const tc = $('cajaTitulo'); if (tc) { tc.textContent = otro ? 'La caja del ' + fechaBonita(dv) : 'La caja'; tc.classList.toggle('otro', otro); }
   const dato = (x, y, fuerte) => caja.appendChild(el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: x }), el('span', { text: y })]));
@@ -805,7 +809,10 @@ function pintarCaja(r) {
   M.FORMAS_COBRO.forEach(f => { if (c.cobrado[f]) dato('Cobrado con ' + M.verPago(f).toLowerCase(), pesos(c.cobrado[f])); });
   if (c.entradas) dato('Entradas de efectivo', pesos(c.entradas));
   if (c.salidas) dato('Salidas de efectivo', pesos(c.salidas));
-  dato('Venta neta del día', pesos(c.netoTotal), true);
+  dato('Venta neta del día', pesos(rr.ventaNeta), true);
+  // (23/12) lo que gerencia anulo despues sale de la venta; lo cobrado por forma y la caja de ese dia NO cambian (ese dinero se conto)
+  if (rr.anuladasG.n) caja.appendChild(el('div', { class: 'pie', id: 'cajaAnulG', text: 'Gerencia anuló después ' + rr.anuladasG.n + ' ticket(s) de este día (' + pesos(rr.anuladasG.neto) +
+    '): la venta ya no lo cuenta; lo cobrado y la caja no cambian.' }));
   if (ec.abierta) dato('Efectivo que debe haber en la caja', pesos(a.esperado), true);
   if (ec.cerrada) {
     dato('Contado al cerrar (' + ec.fin.hora.slice(0, 5) + ')', pesos(ec.fin.monto));
@@ -902,6 +909,12 @@ async function traerSemana(forzar) {
   const l = lunesDe(hoy());
   if (!S.semana || S.semana.lunes !== l) S.semana = { lunes: l, dias: Object.create(null), trayendo: false };
   if (S.semana.trayendo) return false;
+  // (23/12) EN LA TIENDA, lo de HOY que gerencia haya anulado desde la MATRIZ solo llega con 'dia', y la tablet no lo pide si no le faltan
+  // filas: se pide aqui (al abrir Metas o elegir un dia), como mucho cada hora, o al minuto si se pide a mano. La supervision ya lo trae siempre.
+  if (!SOLO_VER && !SOLO_INV) {
+    const dt = S.meta.diaTraido, hace = dt && dt.dia === hoy() ? Date.now() - (dt.ms || 0) : Infinity;
+    if (hace >= (forzar === true ? 60000 : SEMANA_REFRESCO_MS)) { try { if (await traerDia()) pintarTodo(); } catch (e) {} }
+  }
   const piden = diasSemanaVer().filter(d => { const t = S.semana.dias[d]; return !t || Date.now() - t.ms >= (forzar === true || forzar === d ? 60000 : SEMANA_REFRESCO_MS); });
   if (!piden.length) return false;
   const sem = S.semana; sem.trayendo = true; repintarSemana(); let algo = false;
@@ -911,7 +924,7 @@ async function traerSemana(forzar) {
       try { r = await llamar('dia', { dia: d }, 20000); } catch (e) { r = null; }
       await alResponder(r);
       if (!r || !r.ok || !Array.isArray(r.filas) || r.dia !== d || S.semana !== sem) break;      // se reintenta en la siguiente puesta al dia
-      sem.dias[d] = { filas: N.unirDia([], r, S.cfg.dispositivo), ms: Date.now(), truncada: !!r.truncada };
+      sem.dias[d] = { filas: N.unirDia([], r, S.cfg.dispositivo), ms: Date.now(), truncada: !!r.truncada, anuladas: N.anuladasDe(r) };      // (23/12)
       algo = true;
     }
   } catch (e) {}
@@ -961,7 +974,7 @@ function semanaVer(rHoy) {
     const t = diaTraidoVer(d);
     if (!t) { faltan.push(d); return; }
     if (t.truncada) truncada = true;
-    suma(N.resumen(t.filas, d, '', ''), false); horas(t.filas, d);
+    suma(N.resumen(t.filas, d, '', '', t.anuladas), false); horas(t.filas, d);
   });
   suma(rHoy, true); horas(S.filas, h);
   orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; x.hoy = Math.round(x.hoy * 100) / 100; });
@@ -1050,7 +1063,7 @@ function pintarVerCab(r) {
   const num = (v, t) => el('div', { class: 'num' }, [el('b', { text: v }), el('span', { text: t })]);
   c.appendChild(el('div', { class: 'nums' }, [
     num(String(vivos), 'ticket(s)' + (anulados ? ' · ' + anulados + ' anulado(s)' : '')),
-    num(pesos(r.caja.netoTotal), 'venta neta del día'),
+    num(pesos(r.ventaNeta), 'venta neta del día'),
     num(ec.abierta ? pesos(a.esperado) : '—', ec.cerrada ? 'efectivo esperado · caja cerrada ' + ec.fin.hora.slice(0, 5) : ec.abierta ? (otro ? 'efectivo esperado · la caja no se cerró' : 'efectivo que debe haber') : 'caja sin abrir')]));
   // quien esta en turno (David, 21/12: el nombre de la vendedora, bien a la vista): el nombre en negrita y desde cuando. (David, 22/12) Un
   // turno que quedo abierto OTRO dia no sale como 'en turno': dice que no marco su salida. De un dia anterior, sus marcas de ese dia.

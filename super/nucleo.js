@@ -577,12 +577,30 @@
   }
   /* dispositivo (opcional): si la tablet guarda tambien filas de OTRO aparato de la tienda (las de 'dia': contrato v2, 3 f),
      el ticket y el apartado siguientes cuentan solo lo de este, y cada ticket dice si es de fuera */
-  function resumen(filas, dia, marca, dispositivo) {
+  /* (23/12) LOS TICKETS QUE GERENCIA ANULO DESDE LA MATRIZ. Su fila ANULA no esta en ENTRADA (vive en otra pestana del LIBRO, con el
+     dia en que se anulo), asi que no llega entre las filas: el extremo da sus ids en 'dia', campo 'anuladas'. Lo que llega del
+     servidor se mira antes de usarlo: solo textos, sin repetir, 500 como mucho. Sin el campo (un extremo de antes), []. */
+  function anuladasDe(r) {
+    var a = r && r.anuladas, out = [], hay = Object.create(null);
+    if (!Array.isArray(a)) return out;
+    a.forEach(function (x) {
+      if (typeof x !== 'string') return;
+      var t = x.trim();
+      if (!t || t.length > 120 || hay[t] || out.length >= 500) return;
+      hay[t] = true; out.push(t);
+    });
+    return out;
+  }
+  /* anulG (opcional): los ids de los tickets de ese dia que gerencia anulo despues (anuladasDe). Salen ANULADOS (porGerencia) y
+     fuera de 'ventaNeta'; LA CAJA NO CAMBIA (ni lo esperado ni lo cobrado por forma): ese dinero se conto aquel dia. */
+  function resumen(filas, dia, marca, dispositivo, anulG) {
     var fs = delDia(filas, dia), an = anulados(filas), por = Object.create(null), orden = [];   /* (W4.2) sin herencia: por ticket */
+    var ag = Object.create(null);
+    (anulG || []).forEach(function (id) { if (!vacio(id)) ag[txt(id)] = true; });
     var mio = function (f) { return !dispositivo || txt(f.dispositivo) === txt(dispositivo); };
     fs.forEach(function (f) {
       if (f.clase !== 'LINEA') return;
-      if (!por[f.ticket]) { por[f.ticket] = { ticket: f.ticket, nticket: f.nticket, hora: f.hora, lineas: [], anulado: !!an[f.ticket], motivo: an[f.ticket] ? an[f.ticket].notas : '', deFuera: !mio(f) }; orden.push(por[f.ticket]); }
+      if (!por[f.ticket]) { por[f.ticket] = { ticket: f.ticket, nticket: f.nticket, hora: f.hora, lineas: [], anulado: !!an[f.ticket] || !!ag[f.ticket], motivo: an[f.ticket] ? an[f.ticket].notas : (ag[f.ticket] ? 'por gerencia' : ''), porGerencia: !an[f.ticket] && !!ag[f.ticket], deFuera: !mio(f) }; orden.push(por[f.ticket]); }
       por[f.ticket].lineas.push(f);
       if (f.hora < por[f.ticket].hora) por[f.ticket].hora = f.hora;
     });
@@ -606,16 +624,19 @@
       if (M.N(f.nticket) > maxT) maxT = M.N(f.nticket);
       if (f.tipo === T.APARTADO) nAp++;
     });
-    var c = M.caja(fs);
+    var c = M.caja(fs), ng = 0, qg = 0;
+    orden.forEach(function (t) { if (t.porGerencia) { ng++; M.netos(t.lineas).forEach(function (u) { qg += u; }); } });
     return { dia: dia, tickets: orden, caja: c, siguienteTicket: maxT + 1, siguienteApartado: nAp + 1,
+             ventaNeta: ng ? M.red2(M.N(c.netoTotal) - qg) : c.netoTotal, anuladasG: { n: ng, neto: M.red2(qg) },   /* (23/12) */
              cajaIniciada: c.inicio !== '', cajaCerrada: c.fin !== '',
              efectivo: fs.filter(function (f) { return f.clase === 'EFECTIVO'; }) };
   }
   /* se puede anular? el ticket es de hoy, no esta anulado y la caja de hoy no esta cerrada */
-  function puedeAnular(filas, ticket, hoy) {
+  function puedeAnular(filas, ticket, hoy, anulG) {
     var ls = filas.filter(function (f) { return f.clase === 'LINEA' && f.ticket === ticket; });
     if (!ls.length) return { ok: false, porque: 'no esta en esta tablet' };
     if (anulados(filas)[ticket]) return { ok: false, porque: 'ya esta anulado' };
+    if ((anulG || []).indexOf(ticket) >= 0) return { ok: false, porque: 'ya lo anulo gerencia' };   /* (23/12) */
     if (ls.some(function (l) { return l.dia !== hoy; })) return { ok: false, porque: 'es de otro dia: se hace con una devolucion' };
     if (delDia(filas, hoy).some(function (f) { return f.clase === 'CAJA' && f.tipo === 'FIN'; })) return { ok: false, porque: 'la caja de hoy ya se cerro: se hace con una devolucion' };
     return { ok: true, porque: '' };
@@ -799,6 +820,14 @@
     return ((res && res.tickets) || []).filter(function (t) {
       return !t.anulado && !t.deFuera && t.lineas.some(function (l) { return l.tipo === T.VENTA; }) && t.lineas.some(function (l) { return l.genero; });
     });
+  }
+  /* (David, 23/12) ANADIR A UN TICKET QUE NO ES EL ULTIMO PIDE CONFIRMAR que es la misma clienta. El martes 22 se anadieron dos
+     prendas a un ticket de media hora antes (habia otros dos despues) y eran de otra clienta: sobro un par en la venta del dia.
+     'El ultimo' es el ticket mas reciente de hoy de ESTA tablet sin anular, sea de lo que sea (venta, apartado, cambio, mover):
+     si despues de ese ticket hubo cualquier otro, se pregunta. Sin tickets, o con un id que no esta, tambien se pregunta. */
+  function anadirPideConfirmar(res, id) {
+    var ts = ((res && res.tickets) || []).filter(function (t) { return !t.anulado && !t.deFuera; });
+    return !ts.length || vacio(id) || ts[0].ticket !== id;
   }
   /* QUIEN MAS SIGUE EN TURNO (para preguntar por la caja al marcar la salida): los nombres de las demas que estan dentro o
      en pausa hoy en esta tablet. ts = turnos(...) */
@@ -1527,7 +1556,7 @@
     num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas,
     INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen, invMomento: invMomento, conteoContra: conteoContra,
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
-    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
+    puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
     pagoAprox: pagoAprox,      /* (22/12) */
     INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
