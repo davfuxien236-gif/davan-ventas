@@ -64,6 +64,7 @@
   .franja.ambar { background:var(--ambar2); color:var(--ambar); border-color:var(--ambar-b); }
   .franja.azul { background:var(--azul2); color:var(--azul); border-color:var(--azul-b); }
   .franja button { color:var(--tinta); }
+  .franja > .chips { flex-basis:100%; }      /* (David, 23/12) las respuestas de una franja que pregunta, en su renglon */
   .venta { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); grid-template-areas:"busca ticket" "hoy ticket"; gap:14px; align-items:start; }
   .venta > * { min-width:0; }
   .venta .busca { grid-area:busca; }

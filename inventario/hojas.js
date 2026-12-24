@@ -209,10 +209,24 @@ function abrirCobrar() {
   if (sinP >= 0) { aviso('Falta el precio de ' + S.ticket[sinP].prenda); editarLinea(sinP); return; }
   const total = totalTicket(), fijo = S.fijo, c = fijo ? null : clienteCampos(null), p = formaDePago('Forma de pago', true, total);
   const obs = textoLibre('Opcional'), op = operacion();
+  // (David, 23/12) ANADIR A UN TICKET QUE NO ES EL ULTIMO: antes de cobrar hay que decir si es la misma clienta. La franja ensena de
+  // quien es ese ticket (su hora, sus datos, lo que lleva y su total). Sin contestar no se cobra. 'No, es otra clienta' lo deja como
+  // una venta de clienta nueva, con lo mismo en el ticket. Anadir al ultimo sigue como antes, sin pregunta.
+  const pide = !!fijo && N.anadirPideConfirmar(resumenHoy(), fijo.ticket);
+  let misma = !pide;
+  const SI_MISMA = 'Sí, es la misma', NO_MISMA = 'No, es otra clienta';
+  const ojo = !pide ? null : el('div', { class: 'franja ambar', id: 'anadirOjo' }, [
+    el('span', {}, [el('b', { text: 'OJO: el ticket ' + fijo.etiqueta + ' no es el último de hoy.' }), el('br', {}),
+      ' Es de las ' + fijo.hora.slice(0, 5) + ' · ' + [fijo.cliente.genero, fijo.cliente.nacionalidad, fijo.cliente.edad].filter(x => x).join(', ') + ' · ' + queEs(fijo) + ' · ' + pesos(fijo.total) + '.',
+      el('br', {}), el('b', { text: ' ¿Es la misma clienta?' })]),
+    chips([SI_MISMA, NO_MISMA], o => {
+      if (o === NO_MISMA) { S.fijo = null; pintarTicket(); abrirCobrar(); aviso('Se cobra como clienta nueva: pon sus datos.', 4000); return; }
+      misma = true; enHoja('');
+    }, '')]);
   hoja('Cobrar ' + pesos(total), [
-    fijo ? el('p', { class: 'pie', text: 'Se añade al ticket ' + fijo.etiqueta + ': es la misma clienta y sus datos se copian.' }) : c.nodo,
+    !fijo ? c.nodo : pide ? ojo : el('p', { class: 'pie', text: 'Se añade al ticket ' + fijo.etiqueta + ': es la misma clienta y sus datos se copian.' }),
     p.nodo, campo('Observación', obs),
-    acciones('Cobrar ' + pesos(total), () => op(ctx => N.venta(ctx, {
+    acciones('Cobrar ' + pesos(total), () => op(ctx => !misma ? { ok: false, texto: 'Falta decir si es la misma clienta del ticket ' + fijo.etiqueta + '.' } : N.venta(ctx, {
       lineas: S.ticket.map(l => ({ codigo: l.sinCodigo ? (l.codigoEscrito || '') : l.codigo, prenda: l.prenda, cantidad: l.cantidad, precio: l.precio,
                                    descuento: l.descuento, notas: l.notas, proveedor: l.proveedor })),
       pago: p.valor(), pagoExtra: p.extra(), cliente: fijo ? fijo.cliente : c.datos(), obs: obs.value, nticket: resumenHoy().siguienteTicket,
@@ -549,9 +563,9 @@ function verTicket(id) {
       (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') +
       (l.descuento ? (SOLO_VER ? ' (precio ' + pesos(l.precio) + (l.cantidad > 1 ? ' c/u' : '') + ', descuento ' + pesos(l.descuento) + ')' : ' (desc. ' + pesos(l.descuento) + ')') : '') +      // (David, 21/12) en la supervision: de que fue el descuento
       (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]); });
-  const puede = soloVer ? { ok: false, porque: 'es solo para ver' } : N.puedeAnular(S.filas, id, hoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
+  const puede = soloVer ? { ok: false, porque: 'es solo para ver' } : N.puedeAnular(S.filas, id, hoy(), anulGHoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),
-    acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);
+    acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy(), anulGHoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);
   hoja('Ticket ' + t.etiqueta + ' · ' + t.hora.slice(0, 5), [
     otroDia && !SOLO_VER ? el('p', { class: 'pie', id: 'ticketOtroDia', text: 'Del ' + fechaBonita(diaVista()) + ': solo para ver.' }) : null,
     t.anulado ? el('div', { class: 'franja ambar' }, [el('span', { text: 'ANULADO: ' + (t.motivo || '') })]) : null,
