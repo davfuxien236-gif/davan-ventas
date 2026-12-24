@@ -1302,7 +1302,20 @@
      estar escrito. Queda marcado para siempre. Uno de la version anterior (sin la marca) se juzga por su ultimo error. */
   function invDudoso(m) { return m.dudoso === true || (m.dudoso === undefined && !!m.error && INV_NO_ESCRITO.indexOf(m.error) < 0); }
   /* DEVOLVER A LA LISTA: solo lo que seguro no esta en el servidor: por mandar o no aceptado ('forma', 'zona'), y sin duda */
-  function invPuedeVolver(m) { return !!m && (m.estado === 'pendiente' || m.estado === 'rechazada') && !invDudoso(m); }
+  /* (AP, 24/12) y lo que gerencia ELIMINO entero: el servidor ya dijo que paso con el (no movio nada), asi que no hay duda */
+  function invPuedeVolver(m) { return !!m && (m.estado === 'eliminada' || ((m.estado === 'pendiente' || m.estado === 'rechazada') && !invDudoso(m))); }
+  /* (AP, 24/12) LO QUE DICE LA PANTALLA de lo que gerencia elimino entero, el boton para sacarlo de ahi y su aviso. Un RECIBIR no
+     vuelve a la lista de llegadas: se quita, y su traspaso sigue en camino. (Aqui, para que lo prueben las pruebas del nucleo.) */
+  /* el motivo llega del filtro como 'la elimino <quien>: <motivo>'. Si quien es 'gerencia' (cuenta sin nombre), sobra repetirlo */
+  function invMotivo(det) { return invDet(det).replace(/^la elimin[oó] gerencia:\s*/i, ''); }
+  function invLineaEliminada(det) { var d = invMotivo(det); return /^la elimin[oó]\s/i.test(d) ? d.charAt(0).toUpperCase() + d.slice(1) : 'Eliminada por gerencia' + (d ? ': ' + d : ''); }
+  function invQueEliminada(m) {
+    var d = m ? invMotivo(m.detalle) : '';
+    return 'Gerencia lo eliminó: no movió nada en el inventario' + (d ? ' (' + d + ')' : '') + '. Si hace falta, ' +
+      (m && m.tipo === INV.RECIBIR ? 'recíbelo otra vez: el traspaso sigue en camino.' : 'devuélvelo a la lista, corrígelo y regístralo otra vez.');
+  }
+  function invBotonVolver(m) { return m && m.tipo === INV.RECIBIR ? (m.estado === 'eliminada' ? 'Quitar de aquí' : 'Quitar (no se mandó)') : 'Devolver a la lista'; }
+  function invAvisoQuitado(m) { return (m && m.estado === 'eliminada' ? 'Quitado: gerencia lo eliminó; el traspaso ' : 'Quitado: no se mandó nada; el traspaso ') + txt(m && m.operacion) + ' sigue en camino'; }
   function invDevolver(lista, m) {
     var out = invCopia(lista);
     (m && m.lineas || []).forEach(function (l) { out = invSumar(out, l.codigo, l.cantidad, l.t); });      /* (W4) lo contado vuelve con su momento */
@@ -1321,6 +1334,7 @@
      el director: se registra otra vez). l: { codigo, detalle, noEsta } */
   function invClaseLinea(l) {
     if (!l) return 'otra';
+    if (l.eliminada) return 'eliminada';   /* (AP, 24/12) gerencia la elimino: no entro y ya no cambia */
     if (l.noEsta || /ya no es de este movimiento/i.test(txt(l.detalle))) return 'vacia';
     return invDeFila(l.detalle) ? 'fila' : 'otra';
   }
@@ -1391,25 +1405,39 @@
      con la de otro gerente, o alguien borro su apunte): NO se manda otra vez sola, porque el id solo protege dentro del
      archivo de un gerente y podria entrar dos veces; sigue 'enviada' con ese aviso y se sigue preguntando. */
   var INV_NO_ESTA = 'el servidor no lo encuentra con esta clave de gerencia';
+  /* (AP, 24/12) EL FILTRO DE APROBACION. El extremo anade dos estados (los de la hoja POR APROBAR de la MATRIZ):
+     - 'POR APROBAR': lo recibio y espera a gerencia; no mueve existencias. Aqui sigue 'enviada' (se sigue preguntando) con
+       este aviso. Al aprobarlo vuelve a EN COLA y luego APLICADA.
+     - 'ELIMINADA' (todas sus lineas): gerencia lo elimino; el detalle es su motivo. Aqui queda 'eliminada' (ya no cambia) y
+       se puede devolver a la lista para corregirlo. Una LINEA eliminada dentro de PARTE o POR REVISAR va con las de por
+       revisar, con su marca (eliminada), y no se sigue preguntando por ella.
+     Lo que llega es dato del servidor: se guarda como texto, recortado, y la pantalla lo pinta como texto. */
+  var INV_POR_APROBAR = 'espera la aprobacion de gerencia', INV_DET_MAX = 300;
+  function invDet(x) { return (typeof x === 'string' || typeof x === 'number' ? String(x) : '').replace(/\s+/g, ' ').trim().slice(0, INV_DET_MAX); }   /* solo texto, en un renglon, recortado */
   function invTrasEstado(m, e) {
     if (!e || typeof e !== 'object' || txt(e.id) !== m.id) return null;
     var que = txt(e.estado), ls = Array.isArray(e.lineas) ? e.lineas : [], rev = m.estado === 'revisar';
     if (que === 'APLICADA') return { estado: 'aplicada', detalle: txt(e.detalle), revisar: [] };
+    if (que === 'ELIMINADA') return { estado: 'eliminada', detalle: invDet(e.detalle), revisar: [] };   /* (AP) */
     if (que === 'POR REVISAR' || que === 'PARTE') {
       /* (W4) una linea 'NO ESTA' (su fila se vacio en la hoja de captura, o se uso para otra cosa) tampoco entro: va con las
          de por revisar, con su marca (noEsta), para que la pantalla no diga que 'lo que no lleva aviso si entro' */
       var t = { estado: 'revisar', detalle: txt(e.detalle),
-                revisar: ls.filter(function (l) { return l && (txt(l.estado) === 'POR REVISAR' || txt(l.estado) === 'NO ESTA'); }).map(function (l) {
-                  var x = { codigo: txt(l.codigo), detalle: txt(l.detalle) };
+                revisar: ls.filter(function (l) { return l && (txt(l.estado) === 'POR REVISAR' || txt(l.estado) === 'NO ESTA' || txt(l.estado) === 'ELIMINADA'); }).map(function (l) {
+                  var x = { codigo: txt(l.codigo), detalle: txt(l.estado) === 'ELIMINADA' ? invDet(l.detalle) : txt(l.detalle) };
                   if (txt(l.estado) === 'NO ESTA') x.noEsta = true;
+                  if (txt(l.estado) === 'ELIMINADA') x.eliminada = true;   /* (AP) */
                   return x;
                 }) };
       return rev && txt(m.detalle) === t.detalle && JSON.stringify(m.revisar || []) === JSON.stringify(t.revisar) ? null : t;   /* sigue igual */
     }
     /* (W3.5b) lo que estaba 'por revisar': si el servidor lo da EN COLA, el gerente lo arreglo en su hoja y lo marco otra
        vez: vuelve a la cola. Si ya no lo encuentra (lo archivaron o lo borraron), se queda como estaba. */
+    /* (AP) espera a gerencia: sigue vivo, con su aviso (tambien si antes estaba por revisar y se arreglo en la hoja) */
+    if (que === 'POR APROBAR') return m.estado === 'enviada' && m.detalle === INV_POR_APROBAR ? null : { estado: 'enviada', detalle: INV_POR_APROBAR, revisar: [] };
     if (rev) return que === 'EN COLA' ? { estado: 'enviada', detalle: '', revisar: [] } : null;
     if (que === 'NO ESTA') return m.detalle === INV_NO_ESTA ? null : { estado: 'enviada', detalle: INV_NO_ESTA, revisar: [] };
+    if (m.detalle === INV_POR_APROBAR) return que === 'EN COLA' ? { estado: 'enviada', detalle: '', revisar: [] } : null;   /* (AP) aprobado: otra vez en la cola; lo raro no le quita el aviso */
     if (m.detalle === INV_NO_ESTA) return { estado: 'enviada', detalle: '', revisar: [] };   /* volvio a aparecer: sigue en la cola */
     return null;
   }
@@ -1559,7 +1587,7 @@
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
     pagoAprox: pagoAprox,      /* (22/12) */
-    INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
+    INV_NO_ESTA: INV_NO_ESTA, INV_POR_APROBAR: INV_POR_APROBAR, INV_DET_MAX: INV_DET_MAX, invQueEliminada: invQueEliminada, invMotivo: invMotivo, invLineaEliminada: invLineaEliminada, invBotonVolver: invBotonVolver, invAvisoQuitado: invAvisoQuitado, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,
     recOperaciones: recOperaciones, recLista: recLista, recSumar: recSumar, recPoner: recPoner, recCompletar: recCompletar, recResumen: recResumen,
