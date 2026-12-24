@@ -29,6 +29,10 @@ const altaSirve = a => a.estado === 'ACTIVO' && (SOLO_INV ? !!a.gerente : !!(a.v
 // fabrica de la biblioteca y las que dijo David; lo que se PAGA lo calcula la nomina con las de PARAMETROS.
 const PAGO_SEMANA = { porHora: 50, pct: 5, tope: 500, porJornada: 8, plusDesde: 4000, pctPlus: 5 };
 const METAS_SEMANA = { 'Rinconcito': [{ meta: 30000, pct: 7 }], 'Zipolite': [{ meta: 12000, pct: 6 }, { meta: 16000, pct: 7 }] };      // (David, 22/12 14:05) 16 mil, no 15
+// (David, 22/12 14:05; lo pide para el lunes 28) LA META COLECTIVA de una tienda: si TODA la tienda vende esto en la semana, todas cobran
+// ese porcentaje de todo lo suyo (la misma regla que la nomina: 'alcanzada = su meta O la colectiva'). Aqui, como lo demas de Metas, es
+// una cuenta aproximada con lo que la pagina tiene traido de la semana.
+const META_COLECTIVA = { 'Zipolite': { meta: 25000, pct: 7 } };
 const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
 const VER_DIA_VUELVE_MS = 600000;        // (22/12) en la tienda, un dia anterior que se esta mirando vuelve solo a hoy a los 10 minutos
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
@@ -1000,7 +1004,17 @@ function pintarMetas() {
   let sv = null;
   try { sv = semanaVer(resumenHoy()); } catch (e) { c.appendChild(el('div', { class: 'pie', id: 'metasFallo', text: 'No se pudo hacer la cuenta de la semana. Lo de hoy y la caja siguen en sus pestañas.' })); return; }
   const metas = METAS_SEMANA[S.cfg.tienda] || [], tope = metas.length ? metas[metas.length - 1].meta : 0;
+  const colec = META_COLECTIVA[S.cfg.tienda] || null, totalTienda = Math.round(sv.filas.reduce((a, x) => a + x.neto, 0) * 100) / 100;      // (colectiva) lo de todas
+  const colecHecha = N.colectivaHecha(totalTienda, colec);
   const hs = [el('div', { class: 'pie', id: 'verSemanaTit', text: 'Semana del ' + fechaBonita(sv.lunes) + ' al ' + fechaBonita(sv.domingo) + (metas.length ? ' · meta por vendedora: ' + metas.map(m => pesos(m.meta) + ' (' + m.pct + ' %)').join(' y ') : '') })];
+  if (colec) {      // (colectiva) la tienda entera contra su meta: una barra arriba, antes de las vendedoras
+    const llenoC = el('i'); llenoC.style.width = Math.max(0, Math.min(100, 100 * totalTienda / colec.meta)) + '%';
+    hs.push(el('div', { class: 'colec' + (colecHecha ? ' hecha' : ''), id: 'metaColectiva' }, [
+      el('div', { class: 'filaC' }, [el('b', { text: 'Toda la tienda' }), el('span', { class: 'pie', text: 'meta colectiva' }), el('span', { class: 'm', id: 'metaColectivaTotal', text: pesos(totalTienda) })]),
+      el('div', { class: 'barra2' }, [llenoC]),
+      el('span', { class: 'pie meta', id: 'metaColectivaTxt', text: colecHecha ? 'Meta colectiva alcanzada: ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)'
+        : 'Faltan ' + pesos(colec.meta - totalTienda) + ' para la meta colectiva de ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)' })]));
+  }
   sv.filas.forEach(x => {
     hs.push(el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })]));
     const det = [];
@@ -1012,9 +1026,9 @@ function pintarMetas() {
     det.push(el('span', { class: 'pie hoy', text: 'Vendido hoy: ' + pesos(x.hoy) }));
     det.push(el('span', { class: 'pie horas', text: 'Horas marcadas en la semana: ' + horasMin(x.min) + (x.enTurno ? ' · en turno' : '') + x.sinSalida.map(d => ' · falta su salida del ' + fechaBonita(d)).join('') }));
     // (David, 22/12 17:34) lo que lleva ganado en la semana, aproximado: su sueldo por las horas marcadas y su comision
-    const pg = N.pagoAprox({ neto: x.neto, tickets: x.tks, min: x.min }, PAGO_SEMANA, metas);
+    const pg = N.pagoAprox({ neto: x.neto, tickets: x.tks, min: x.min }, PAGO_SEMANA, metas, colecHecha ? colec : null);
     det.push(el('span', { class: 'pie sueldo', text: 'Salario base (aprox.): ' + pesos(pg.sueldo) }));
-    det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(pg.comision) + ' (' + pg.pct + ' %' + (pg.porMeta ? ' por meta' :
+    det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(pg.comision) + ' (' + pg.pct + ' %' + (pg.porColectiva ? ' por la meta colectiva' : pg.porMeta ? ' por meta' :
       pg.topada ? ', con el tope de ' + pesos(pg.tope) + ' por sus horas' + (pg.plus.n ? ' más ' + (pg.plus.n === 1 ? 'su venta plus' : 'sus ' + pg.plus.n + ' ventas plus') : '') : '') + ')' }));
     hs.push(el('div', { class: 'avance' + (tope && x.neto >= tope ? ' hecha' : '') }, det));
   });

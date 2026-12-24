@@ -1556,19 +1556,27 @@
      MARCADAS en la tablet: la nomina paga por medias horas, con el horario acordado y con los ajustes de gerencia.
      d: { neto, tickets: [el neto de cada ticket], min: minutos marcados }; regla: { porHora, pct, tope, porJornada, plusDesde, pctPlus };
      metas: [{ meta, pct }] de menor a mayor. Devuelve { horas, sueldo, comision, pct (el que se aplico), porMeta, topada, tope, plus: { n, venta } }. */
-  function pagoAprox(d, regla, metas) {
+  /* (colectiva, 24/12) true si la tienda entera (lo vendido entre todas en la semana) ya llego a su meta colectiva: llegar justo cuenta */
+  function colectivaHecha(total, colec) { return !!(colec && M.N(colec.meta) > 0 && M.N(total) >= M.N(colec.meta)); }
+  function pagoAprox(d, regla, metas, colec) {
     d = d || {}; regla = regla || {};
     var neto = M.N(d.neto), horas = Math.max(0, M.N(d.min)) / 60;
     var ventaPlus = 0, nPlus = 0;
     (d.tickets || []).forEach(function (t) { var x = M.N(t); if (x > M.N(regla.plusDesde)) { ventaPlus += x; nPlus++; } });
     var hecha = null;
     (metas || []).forEach(function (m) { if (m && m.meta > 0 && neto >= m.meta) hecha = m; });      /* la mas alta que ya alcanzo */
+    /* (colectiva, 24/12) colec = { pct } SOLO si la tienda entera ya llego a su meta colectiva (lo decide quien llama): cuenta como
+       meta alcanzada con ese porcentaje, salvo que ella sola ya tenga uno igual o mayor (la nomina: alcanzada = su meta O la colectiva) */
+    var porColec = false;
+    if (colec && M.N(colec.pct) > 0 && (!hecha || M.N(colec.pct) > M.N(hecha.pct))) { hecha = { meta: M.N(colec.meta), pct: M.N(colec.pct) }; porColec = true; }
     var tope = (regla.porJornada > 0 ? horas / regla.porJornada : 0) * M.N(regla.tope);
     var ord = (neto - ventaPlus) * M.N(regla.pct) / 100;
     var comBase = Math.max(0, hecha ? neto * hecha.pct / 100 : Math.min(ord, tope));
     var comPlus = hecha ? 0 : ventaPlus * M.N(regla.pctPlus) / 100;
-    return { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
-             topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+    var r = { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
+              topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+    if (porColec) r.porColectiva = true;      /* solo cuando aplica: lo demas sale igual que antes */
+    return r;
   }
 
   return {
@@ -1586,7 +1594,7 @@
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
-    pagoAprox: pagoAprox,      /* (22/12) */
+    pagoAprox: pagoAprox, colectivaHecha: colectivaHecha,      /* (22/12) */
     INV_NO_ESTA: INV_NO_ESTA, INV_POR_APROBAR: INV_POR_APROBAR, INV_DET_MAX: INV_DET_MAX, invQueEliminada: invQueEliminada, invMotivo: invMotivo, invLineaEliminada: invLineaEliminada, invBotonVolver: invBotonVolver, invAvisoQuitado: invAvisoQuitado, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,

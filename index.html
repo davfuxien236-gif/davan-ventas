@@ -205,6 +205,9 @@
   .semana .barra2 { height:8px; border-radius:6px; background:var(--verde2); overflow:hidden; }
   .semana .barra2 i { display:block; height:100%; background:var(--verde); border-radius:6px; }
   .semana .avance.hecha .pie.meta { color:var(--verde); font-weight:700; }
+  .semana .colec { display:grid; gap:4px; padding:0 0 11px; }      /* (colectiva) la tienda entera contra su meta */
+  .semana .colec .filaC { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:baseline; padding:6px 0; border-top:1px solid var(--linea); font-size:16px; }
+  .semana .colec.hecha .pie.meta { color:var(--verde); font-weight:700; }
   #metasVista .porvend { margin-top:8px; }
   #metasVista .nota { margin-top:10px; font-size:12.5px; }
   #verCab .al, #metasVista .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; }
