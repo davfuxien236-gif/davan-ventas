@@ -4,12 +4,16 @@
 const DB_NOMBRE = 'davan-super-w2';
 const DB_VERSION = 1;
 let _db = null;
+// (SUP, 24/12) la supervision con varias tiendas: lo de una tienda que se MIRA (no la del aparato) vive en su propia memoria,
+// DB_NOMBRE + '-v-' + sufijo. Asi nada se mezcla y nada se borra. Solo la pagina de supervision llama a DB.usar; sin llamarla,
+// la memoria es la de siempre.
+let _dbNombre = DB_NOMBRE;
 
 function abrirDB() {
   if (_db) return Promise.resolve(_db);
   return new Promise((ok, mal) => {
     let req;
-    try { req = indexedDB.open(DB_NOMBRE, DB_VERSION); } catch (e) { return mal(e); }
+    try { req = indexedDB.open(_dbNombre, DB_VERSION); } catch (e) { return mal(e); }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('catalogo')) db.createObjectStore('catalogo', { keyPath: 'k' });
@@ -45,6 +49,17 @@ function pedir(req) { return new Promise((ok, mal) => { req.onsuccess = () => ok
 function leer(almacen, fn) { return abrirDB().then(db => pedir(fn(db.transaction(almacen).objectStore(almacen)))); }
 
 const DB = {
+  // (SUP, 24/12) cambia la memoria con la que se trabaja: '' = la de siempre; un sufijo ([a-z0-9-], 1 a 40) = la de esa tienda mirada.
+  // Se llama UNA vez, al arrancar y antes de leer nada. Devuelve false (y no cambia nada) si el sufijo no vale.
+  usar(sufijo) {
+    const s = sufijo === '' || sufijo === undefined || sufijo === null ? '' : String(sufijo);
+    if (s && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) || s.length > 40) return false;
+    const n = DB_NOMBRE + (s ? '-v-' + s : '');
+    if (n !== _dbNombre) { if (_db) { try { _db.close(); } catch (e) {} } _db = null; _dbNombre = n; }
+    return true;
+  },
+  nombre() { return _dbNombre; },
+  base() { return DB_NOMBRE; },
   metaGet(k) { return leer('meta', s => s.get(k)).then(r => (r ? r.v : undefined)); },
   metaTodo() { return leer('meta', s => s.getAll()).then(rs => { const o = {}; (rs || []).forEach(r => { o[r.k] = r.v; }); return o; }); },
   metaSet(obj) { return tx(['meta'], 'readwrite', t => { const m = t.objectStore('meta'); Object.keys(obj).forEach(k => m.put({ k, v: obj[k] })); }); },
