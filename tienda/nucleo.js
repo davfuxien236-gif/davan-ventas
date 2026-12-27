@@ -122,6 +122,42 @@
   }
   /* LO QUE 'bajar' DICE DEL APARATO EN MODO LISTA (tambien cuando contesta 'igual'): null si la respuesta no es de modo lista;
      si lo es, { venta: puede vender, gerente: la etiqueta de su gerente o '' }. */
+  /* (SUP, 24/12) LA SUPERVISION CON VARIAS TIENDAS. 'alta' y 'bajar' pueden decir que tiendas puede VER este aparato ('verTiendas':
+     nombres). Lo que llega es dato: solo textos de 1 a 40 letras, en una linea, sin repetir y 12 como mucho. null = la respuesta
+     no lo dice (se deja lo que hubiera); [] = lo dice y no hay ninguna de mas. */
+  function verTiendasDe(r) {
+    if (!r || typeof r !== 'object' || !Array.isArray(r.verTiendas)) return null;
+    var out = [], visto = Object.create(null);
+    r.verTiendas.forEach(function (x) {
+      if (typeof x !== 'string') return;
+      var t = x.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 40 || visto[t] || out.length >= 12) return;
+      visto[t] = true; out.push(t);
+    });
+    return out;
+  }
+  /* el sufijo de la memoria (base de datos del aparato) de una tienda que se mira: minusculas sin acentos, letras y numeros unidos
+     por guiones. '' si no sale nada que sirva: esa tienda no se puede mirar */
+  function sufijoTienda(nombre) {
+    var s = typeof nombre === 'string' ? nombre : '';
+    if (s.normalize) s = s.normalize('NFD');
+    s = s.replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return s.length > 40 ? '' : s;
+  }
+  /* las tiendas que ofrece el selector: la del aparato la primera y detras las demas de la lista. Se quedan fuera las que no dan
+     sufijo y las que darian el MISMO sufijo que otra anterior (o que la del aparato): dos tiendas no comparten memoria nunca */
+  function tiendasParaVer(propia, lista) {
+    var p = typeof propia === 'string' ? propia : '', out = p ? [p] : [], usados = Object.create(null);
+    if (!p) return out;
+    usados[sufijoTienda(p)] = true;
+    (Array.isArray(lista) ? lista : []).forEach(function (t) {
+      if (typeof t !== 'string' || t === p) return;
+      var s = sufijoTienda(t);
+      if (!s || usados[s]) return;
+      usados[s] = true; out.push(t);
+    });
+    return out;
+  }
   function listaDe(r) {
     if (!r || typeof r !== 'object' || r.ok !== true || r.lista !== true) return null;
     return { venta: r.venta !== false, gerente: txt(r.gerente).trim() };
@@ -580,6 +616,28 @@
   /* (23/12) LOS TICKETS QUE GERENCIA ANULO DESDE LA MATRIZ. Su fila ANULA no esta en ENTRADA (vive en otra pestana del LIBRO, con el
      dia en que se anulo), asi que no llega entre las filas: el extremo da sus ids en 'dia', campo 'anuladas'. Lo que llega del
      servidor se mira antes de usarlo: solo textos, sin repetir, 500 como mucho. Sin el campo (un extremo de antes), []. */
+  /* (HG, 25/12; DIFF del extremo de Cowork) LAS HORAS QUE PAGA LA NOMINA de un dia: 'dia' las trae en 'horasG', una linea por
+     vendedora: { vendedora, horas, origen }, con origen 'marcada' (sus marcas, ya redondeadas como las paga la nomina), 'ajustada'
+     (por gerencia) o 'sola' (el turno lo cerro el sistema). Lo que llega es dato: solo lineas con nombre (texto de 1 a 80), horas
+     numero entre 0 y 24 y uno de esos tres origenes; una por vendedora (manda la ultima). Devuelve [{ n, min, origen }], o null si
+     la respuesta no lo dice (un extremo de antes): entonces se usan las marcas de la tablet, como siempre. */
+  /* EL NOMBRE, LLANO: sin espacios a los lados y con los de dentro de uno en uno, para comparar el que escribe la tablet con el
+     que dice la nomina (dos espacios seguidos o un tabulador no hacen otra persona). '' si no es texto. */
+  function nombreLlano(s) { return typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''; }
+  function horasGDe(r) {
+    if (!r || typeof r !== 'object' || !Array.isArray(r.horasG)) return null;
+    var out = [];
+    r.horasG.forEach(function (x) {
+      if (!x || typeof x !== 'object') return;
+      var n = nombreLlano(x.vendedora), h = x.horas, o = typeof x.origen === 'string' ? x.origen.trim() : '';
+      if (!n || n.length > 80 || typeof h !== 'number' || !isFinite(h) || h < 0 || h > 24) return;
+      if (o !== 'marcada' && o !== 'ajustada' && o !== 'sola') return;
+      var y = { n: n, min: Math.round(h * 60), origen: o }, i = -1;
+      out.forEach(function (z, k) { if (z.n === n) i = k; });
+      if (i >= 0) out[i] = y; else out.push(y);
+    });
+    return out;
+  }
   function anuladasDe(r) {
     var a = r && r.anuladas, out = [], hay = Object.create(null);
     if (!Array.isArray(a)) return out;
@@ -1302,7 +1360,20 @@
      estar escrito. Queda marcado para siempre. Uno de la version anterior (sin la marca) se juzga por su ultimo error. */
   function invDudoso(m) { return m.dudoso === true || (m.dudoso === undefined && !!m.error && INV_NO_ESCRITO.indexOf(m.error) < 0); }
   /* DEVOLVER A LA LISTA: solo lo que seguro no esta en el servidor: por mandar o no aceptado ('forma', 'zona'), y sin duda */
-  function invPuedeVolver(m) { return !!m && (m.estado === 'pendiente' || m.estado === 'rechazada') && !invDudoso(m); }
+  /* (AP, 24/12) y lo que gerencia ELIMINO entero: el servidor ya dijo que paso con el (no movio nada), asi que no hay duda */
+  function invPuedeVolver(m) { return !!m && (m.estado === 'eliminada' || ((m.estado === 'pendiente' || m.estado === 'rechazada') && !invDudoso(m))); }
+  /* (AP, 24/12) LO QUE DICE LA PANTALLA de lo que gerencia elimino entero, el boton para sacarlo de ahi y su aviso. Un RECIBIR no
+     vuelve a la lista de llegadas: se quita, y su traspaso sigue en camino. (Aqui, para que lo prueben las pruebas del nucleo.) */
+  /* el motivo llega del filtro como 'la elimino <quien>: <motivo>'. Si quien es 'gerencia' (cuenta sin nombre), sobra repetirlo */
+  function invMotivo(det) { return invDet(det).replace(/^la elimin[oó] gerencia:\s*/i, ''); }
+  function invLineaEliminada(det) { var d = invMotivo(det); return /^la elimin[oó]\s/i.test(d) ? d.charAt(0).toUpperCase() + d.slice(1) : 'Eliminada por gerencia' + (d ? ': ' + d : ''); }
+  function invQueEliminada(m) {
+    var d = m ? invMotivo(m.detalle) : '';
+    return 'Gerencia lo eliminó: no movió nada en el inventario' + (d ? ' (' + d + ')' : '') + '. Si hace falta, ' +
+      (m && m.tipo === INV.RECIBIR ? 'recíbelo otra vez: el traspaso sigue en camino.' : 'devuélvelo a la lista, corrígelo y regístralo otra vez.');
+  }
+  function invBotonVolver(m) { return m && m.tipo === INV.RECIBIR ? (m.estado === 'eliminada' ? 'Quitar de aquí' : 'Quitar (no se mandó)') : 'Devolver a la lista'; }
+  function invAvisoQuitado(m) { return (m && m.estado === 'eliminada' ? 'Quitado: gerencia lo eliminó; el traspaso ' : 'Quitado: no se mandó nada; el traspaso ') + txt(m && m.operacion) + ' sigue en camino'; }
   function invDevolver(lista, m) {
     var out = invCopia(lista);
     (m && m.lineas || []).forEach(function (l) { out = invSumar(out, l.codigo, l.cantidad, l.t); });      /* (W4) lo contado vuelve con su momento */
@@ -1321,6 +1392,7 @@
      el director: se registra otra vez). l: { codigo, detalle, noEsta } */
   function invClaseLinea(l) {
     if (!l) return 'otra';
+    if (l.eliminada) return 'eliminada';   /* (AP, 24/12) gerencia la elimino: no entro y ya no cambia */
     if (l.noEsta || /ya no es de este movimiento/i.test(txt(l.detalle))) return 'vacia';
     return invDeFila(l.detalle) ? 'fila' : 'otra';
   }
@@ -1391,25 +1463,39 @@
      con la de otro gerente, o alguien borro su apunte): NO se manda otra vez sola, porque el id solo protege dentro del
      archivo de un gerente y podria entrar dos veces; sigue 'enviada' con ese aviso y se sigue preguntando. */
   var INV_NO_ESTA = 'el servidor no lo encuentra con esta clave de gerencia';
+  /* (AP, 24/12) EL FILTRO DE APROBACION. El extremo anade dos estados (los de la hoja POR APROBAR de la MATRIZ):
+     - 'POR APROBAR': lo recibio y espera a gerencia; no mueve existencias. Aqui sigue 'enviada' (se sigue preguntando) con
+       este aviso. Al aprobarlo vuelve a EN COLA y luego APLICADA.
+     - 'ELIMINADA' (todas sus lineas): gerencia lo elimino; el detalle es su motivo. Aqui queda 'eliminada' (ya no cambia) y
+       se puede devolver a la lista para corregirlo. Una LINEA eliminada dentro de PARTE o POR REVISAR va con las de por
+       revisar, con su marca (eliminada), y no se sigue preguntando por ella.
+     Lo que llega es dato del servidor: se guarda como texto, recortado, y la pantalla lo pinta como texto. */
+  var INV_POR_APROBAR = 'espera la aprobacion de gerencia', INV_DET_MAX = 300;
+  function invDet(x) { return (typeof x === 'string' || typeof x === 'number' ? String(x) : '').replace(/\s+/g, ' ').trim().slice(0, INV_DET_MAX); }   /* solo texto, en un renglon, recortado */
   function invTrasEstado(m, e) {
     if (!e || typeof e !== 'object' || txt(e.id) !== m.id) return null;
     var que = txt(e.estado), ls = Array.isArray(e.lineas) ? e.lineas : [], rev = m.estado === 'revisar';
     if (que === 'APLICADA') return { estado: 'aplicada', detalle: txt(e.detalle), revisar: [] };
+    if (que === 'ELIMINADA') return { estado: 'eliminada', detalle: invDet(e.detalle), revisar: [] };   /* (AP) */
     if (que === 'POR REVISAR' || que === 'PARTE') {
       /* (W4) una linea 'NO ESTA' (su fila se vacio en la hoja de captura, o se uso para otra cosa) tampoco entro: va con las
          de por revisar, con su marca (noEsta), para que la pantalla no diga que 'lo que no lleva aviso si entro' */
       var t = { estado: 'revisar', detalle: txt(e.detalle),
-                revisar: ls.filter(function (l) { return l && (txt(l.estado) === 'POR REVISAR' || txt(l.estado) === 'NO ESTA'); }).map(function (l) {
-                  var x = { codigo: txt(l.codigo), detalle: txt(l.detalle) };
+                revisar: ls.filter(function (l) { return l && (txt(l.estado) === 'POR REVISAR' || txt(l.estado) === 'NO ESTA' || txt(l.estado) === 'ELIMINADA'); }).map(function (l) {
+                  var x = { codigo: txt(l.codigo), detalle: txt(l.estado) === 'ELIMINADA' ? invDet(l.detalle) : txt(l.detalle) };
                   if (txt(l.estado) === 'NO ESTA') x.noEsta = true;
+                  if (txt(l.estado) === 'ELIMINADA') x.eliminada = true;   /* (AP) */
                   return x;
                 }) };
       return rev && txt(m.detalle) === t.detalle && JSON.stringify(m.revisar || []) === JSON.stringify(t.revisar) ? null : t;   /* sigue igual */
     }
     /* (W3.5b) lo que estaba 'por revisar': si el servidor lo da EN COLA, el gerente lo arreglo en su hoja y lo marco otra
        vez: vuelve a la cola. Si ya no lo encuentra (lo archivaron o lo borraron), se queda como estaba. */
+    /* (AP) espera a gerencia: sigue vivo, con su aviso (tambien si antes estaba por revisar y se arreglo en la hoja) */
+    if (que === 'POR APROBAR') return m.estado === 'enviada' && m.detalle === INV_POR_APROBAR ? null : { estado: 'enviada', detalle: INV_POR_APROBAR, revisar: [] };
     if (rev) return que === 'EN COLA' ? { estado: 'enviada', detalle: '', revisar: [] } : null;
     if (que === 'NO ESTA') return m.detalle === INV_NO_ESTA ? null : { estado: 'enviada', detalle: INV_NO_ESTA, revisar: [] };
+    if (m.detalle === INV_POR_APROBAR) return que === 'EN COLA' ? { estado: 'enviada', detalle: '', revisar: [] } : null;   /* (AP) aprobado: otra vez en la cola; lo raro no le quita el aviso */
     if (m.detalle === INV_NO_ESTA) return { estado: 'enviada', detalle: '', revisar: [] };   /* volvio a aparecer: sigue en la cola */
     return null;
   }
@@ -1528,19 +1614,36 @@
      MARCADAS en la tablet: la nomina paga por medias horas, con el horario acordado y con los ajustes de gerencia.
      d: { neto, tickets: [el neto de cada ticket], min: minutos marcados }; regla: { porHora, pct, tope, porJornada, plusDesde, pctPlus };
      metas: [{ meta, pct }] de menor a mayor. Devuelve { horas, sueldo, comision, pct (el que se aplico), porMeta, topada, tope, plus: { n, venta } }. */
-  function pagoAprox(d, regla, metas) {
+  /* (colectiva, 24/12) true si la tienda entera (lo vendido entre todas en la semana) ya llego a su meta colectiva: llegar justo cuenta */
+  function colectivaHecha(total, colec) { return !!(colec && M.N(colec.meta) > 0 && M.N(total) >= M.N(colec.meta)); }
+  /* (David, 24/12 17:57) LA COMISION POR TICKET de una tienda sin horas ni metas (Boutique): el porcentaje de CADA ticket de 'desde'
+     pesos o mas (justo 'desde' ya cuenta). Los tickets menores no comisionan y no se suman entre si. tickets: el neto de cada ticket
+     de la semana (sin los anulados). Devuelve { comision, n: cuantos tickets comisionan, venta: lo que suman, pct, desde }.
+     Sin regla, o con una sin cifra o sin porcentaje, la comision es 0. Es APROXIMADA: lo que se paga lo calcula la nomina. */
+  function comisionTickets(tickets, regla) {
+    var desde = M.N(regla && regla.desde), pct = M.N(regla && regla.pct), venta = 0, n = 0;
+    if (desde > 0 && pct > 0) (Array.isArray(tickets) ? tickets : []).forEach(function (x) { var v = M.N(x); if (v >= desde) { venta += v; n++; } });
+    return { comision: M.red2(venta * pct / 100), n: n, venta: M.red2(venta), pct: pct > 0 ? pct : 0, desde: desde > 0 ? desde : 0 };
+  }
+  function pagoAprox(d, regla, metas, colec) {
     d = d || {}; regla = regla || {};
     var neto = M.N(d.neto), horas = Math.max(0, M.N(d.min)) / 60;
     var ventaPlus = 0, nPlus = 0;
     (d.tickets || []).forEach(function (t) { var x = M.N(t); if (x > M.N(regla.plusDesde)) { ventaPlus += x; nPlus++; } });
     var hecha = null;
     (metas || []).forEach(function (m) { if (m && m.meta > 0 && neto >= m.meta) hecha = m; });      /* la mas alta que ya alcanzo */
+    /* (colectiva, 24/12) colec = { pct } SOLO si la tienda entera ya llego a su meta colectiva (lo decide quien llama): cuenta como
+       meta alcanzada con ese porcentaje, salvo que ella sola ya tenga uno igual o mayor (la nomina: alcanzada = su meta O la colectiva) */
+    var porColec = false;
+    if (colec && M.N(colec.pct) > 0 && (!hecha || M.N(colec.pct) > M.N(hecha.pct))) { hecha = { meta: M.N(colec.meta), pct: M.N(colec.pct) }; porColec = true; }
     var tope = (regla.porJornada > 0 ? horas / regla.porJornada : 0) * M.N(regla.tope);
     var ord = (neto - ventaPlus) * M.N(regla.pct) / 100;
     var comBase = Math.max(0, hecha ? neto * hecha.pct / 100 : Math.min(ord, tope));
     var comPlus = hecha ? 0 : ventaPlus * M.N(regla.pctPlus) / 100;
-    return { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
-             topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+    var r = { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
+              topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+    if (porColec) r.porColectiva = true;      /* solo cuando aplica: lo demas sale igual que antes */
+    return r;
   }
 
   return {
@@ -1558,8 +1661,12 @@
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
-    pagoAprox: pagoAprox,      /* (22/12) */
-    INV_NO_ESTA: INV_NO_ESTA, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
+    pagoAprox: pagoAprox, colectivaHecha: colectivaHecha,      /* (22/12) */
+    verTiendasDe: verTiendasDe, sufijoTienda: sufijoTienda, tiendasParaVer: tiendasParaVer,      /* (SUP, 24/12) */
+    comisionTickets: comisionTickets,      /* (David, 24/12) */
+    horasGDe: horasGDe,      /* (HG, 25/12) */
+    nombreLlano: nombreLlano,
+    INV_NO_ESTA: INV_NO_ESTA, INV_POR_APROBAR: INV_POR_APROBAR, INV_DET_MAX: INV_DET_MAX, invQueEliminada: invQueEliminada, invMotivo: invMotivo, invLineaEliminada: invLineaEliminada, invBotonVolver: invBotonVolver, invAvisoQuitado: invAvisoQuitado, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,
     recOperaciones: recOperaciones, recLista: recLista, recSumar: recSumar, recPoner: recPoner, recCompletar: recCompletar, recResumen: recResumen,

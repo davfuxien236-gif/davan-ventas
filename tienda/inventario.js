@@ -457,8 +457,15 @@ function invRegistrar() {
 function invChip(m) {
   if (invVivo(m) && !invMio(m)) return ['gris', listaAqui() ? 'De otro gerente' : 'De otra clave'];
   if (m.estado === 'enviada' && m.detalle === N.INV_NO_ESTA) return ['ambar', 'No aparece'];
+  if (m.estado === 'enviada' && m.detalle === N.INV_POR_APROBAR) return ['ambar', 'Por aprobar'];      // (AP, 24/12) espera a gerencia
+  if (m.estado === 'eliminada') return ['gris', 'Eliminado'];      // (AP) gerencia lo elimino entero
   if (m.estado === 'aplicada') return ['verde', 'Aplicado'];
-  if (m.estado === 'revisar') return ['roja', 'Por revisar' + (m.revisar && m.revisar.length ? ' (' + m.revisar.length + ')' : '')];
+  if (m.estado === 'revisar') {
+    // (AP) si lo unico que no entro es lo que elimino gerencia, no hay nada que revisar: entro una parte
+    const r = (m.revisar || []).filter(x => x), elim = r.filter(x => x.eliminada).length;
+    if (r.length && elim === r.length) return ['ambar', 'En parte'];
+    return ['roja', 'Por revisar' + (r.length - elim ? ' (' + (r.length - elim) + ')' : '')];
+  }
   if (m.estado === 'rechazada') return ['roja', 'No aceptado'];
   if (m.estado === 'enviada') return ['azul', 'En la cola'];
   return ['ambar', 'Por mandar'];
@@ -479,7 +486,8 @@ function pintarInvMovs() {
       el('span', { text: invTitulo(m) }), el('span', { class: 'chipE ' + c[0], text: c[1] }),
       el('span', { class: 'abajo', text: fechaBonita(m.dia) + ' ' + String(m.hora).slice(0, 5) + ' · ' + invPl(m.codigos, 'código', 'códigos') + ', ' + invPl(m.piezas, 'pieza', 'piezas') + (m.quedan ? ' · ' + (m.quedan === 1 ? 'quedó 1' : 'quedaron ' + m.quedan) + ' en camino' : m.faltan ? ' · ' + m.faltan + ' sin recibir' : '') + (m.nota ? ' · ' + m.nota : '') })])]));
   });
-  $('invPie').textContent = I.movs.length ? 'Toca un movimiento para ver sus líneas. «En la cola» pasa a «Aplicado» cuando el sistema lo mete al inventario (1 o 2 minutos).'
+  const hayAp = I.movs.some(m => m.estado === 'enviada' && m.detalle === N.INV_POR_APROBAR);      // (AP)
+  $('invPie').textContent = I.movs.length ? 'Toca un movimiento para ver sus líneas. «En la cola» pasa a «Aplicado» cuando el sistema lo mete al inventario (1 o 2 minutos).' + (hayAp ? ' «Por aprobar» espera a gerencia: hasta que lo apruebe no mueve el inventario.' : '')
     : 'Aquí sale lo que registres desde este aparato y si ya quedó aplicado en el inventario.';
 }
 function invPorQue(e) {
@@ -492,27 +500,32 @@ function invVer(id) {
   const m = invDatos().movs.filter(x => x.id === id)[0];
   if (!m) return;
   const c = invChip(m), mal = {};
-  (m.revisar || []).forEach(x => { if (x) mal[String(x.codigo).toUpperCase()] = { texto: x.detalle || 'por revisar', clase: N.invClaseLinea(x) }; });
+  (m.revisar || []).forEach(x => { if (x) mal[String(x.codigo).toUpperCase()] = { texto: x.detalle || 'por revisar', motivo: x.detalle || '', clase: N.invClaseLinea(x) }; });
+  const soloElim = m.estado === 'revisar' && (m.revisar || []).filter(x => x).length > 0 && (m.revisar || []).filter(x => x).every(x => x.eliminada);      // (AP)
   const lineas = el('ul', { class: 'elegir', id: 'invVerLineas' }, m.lineas.map(l => {
     const a = M.buscar(S.cat, l.codigo), r = mal[String(l.codigo).toUpperCase()];
     // (W3.5b) cada linea por revisar dice que hacer: si es de su fila (el molde la bloqueo, o se quedo sin Listo) se arregla en la hoja; si la dejo el director, se registra otra vez
     // (W4) y si su fila ya no esta en la hoja (se vacio a mano o se uso para otra cosa), no entro: se registra otra vez solo si no se habia aplicado
     const queHacer = !r ? null : r.clase === 'fila' ? el('div', { class: 'pie', 'data-que': 'fila', text: 'Se arregla en tu hoja de captura: corrige esa fila y marca Listo otra vez. Aquí cambia solo.' })
+      : r.clase === 'eliminada' ? el('div', { class: 'pie', 'data-que': 'eliminada', text: 'No entró al inventario. Si hace falta, regístrala otra vez.' })      // (AP)
       : r.clase === 'vacia' ? el('div', { class: 'pie', 'data-que': 'vacia', text: 'Esa fila ya no está en tu hoja de captura (se vació o se usó para otra cosa). Si no se había aplicado y la quieres, regístrala otra vez.' })
       : el('div', { class: 'pie', 'data-que': 'otra', text: 'Esa fila ya no se vuelve a leer: registra esta línea otra vez (aquí, o en una fila nueva de tu hoja).' });
-    return el('li', { style: 'padding:6px 0;border-bottom:1px solid var(--linea)' }, [(m.tipo === N.INV.CONTEO ? 'contado ' + l.cantidad + ' · ' : l.cantidad + ' × ') + l.codigo + (a ? ' · ' + M.prendaDe(a) : ''), r ? el('div', { class: 'franja roja', style: 'margin:6px 0 0' }, [el('span', { text: 'Por revisar: ' + r.texto })]) : null, queHacer]);
+    return el('li', { style: 'padding:6px 0;border-bottom:1px solid var(--linea)' }, [(m.tipo === N.INV.CONTEO ? 'contado ' + l.cantidad + ' · ' : l.cantidad + ' × ') + l.codigo + (a ? ' · ' + M.prendaDe(a) : ''), r ? el('div', { class: 'franja ' + (r.clase === 'eliminada' ? 'ambar' : 'roja'), style: 'margin:6px 0 0' }, [el('span', { text: r.clase === 'eliminada' ? N.invLineaEliminada(r.motivo) : 'Por revisar: ' + r.texto })]) : null, queHacer]);
   }));
   const saleA = invSaleA(m);
   const que = m.estado === 'aplicada' ? 'Aplicado en el inventario' + (m.detalle ? ' (' + m.detalle + ')' : '') + '.' + (saleA ? ' Salió hacia ' + saleA + ': queda EN CAMINO hasta que lo reciban allá («Recibir un traspaso»).' : '') :
+    m.estado === 'eliminada' ? N.invQueEliminada(m) :      // (AP) el texto, en el nucleo
+    soloElim ? 'Entró una parte' + (m.detalle ? ' (' + m.detalle + ')' : '') + ': gerencia eliminó las líneas marcadas abajo y lo demás sí entró.' :
     m.estado === 'revisar' ? 'El sistema dejó líneas por revisar' + (m.detalle ? ' (' + m.detalle + ')' : '') + '. Lo que no lleva aviso sí entró. En cada línea por revisar dice qué hacer.' :
     m.estado === 'rechazada' && m.error === 'forma' && m.detalle === 'tipo' ? 'El servidor todavía no recibe ' + (m.tipo === N.INV.CONTEO ? 'conteos' : 'este tipo de movimiento') + '. No se mandó nada: devuélvelo a la lista y regístralo cuando esté listo.' :
     m.estado === 'rechazada' ? 'El servidor no lo aceptó (' + (m.error || '') + (m.detalle ? ': ' + m.detalle : '') + '). No se manda más: avisa a gerencia.' :
     m.estado === 'enviada' && m.detalle === N.INV_NO_ESTA ? 'El servidor lo recibió, pero ' + (listaAqui() ? 'con el gerente de este aparato' : 'con esta clave de gerencia') + ' ahora no lo encuentra. No se manda otra vez solo (podría entrar dos veces): míralo en la hoja de captura de quien lo registró.' :
+    m.estado === 'enviada' && m.detalle === N.INV_POR_APROBAR ? 'Recibido por el servidor. Espera la aprobación de gerencia: mientras tanto no mueve el inventario.' + (m.tipo === N.INV.TRASPASO ? ' Las piezas siguen en ' + m.de + '.' : '') :
     m.estado === 'enviada' ? 'Recibido por el servidor. Está en la cola: el sistema lo mete al inventario en 1 o 2 minutos.' :
     'Guardado en este aparato, por mandar' + (m.error ? ' (' + invPorQue(m.error) + ')' : '') + '.';
   const ajeno = invVivo(m) && !invMio(m), vuelve = N.invPuedeVolver(m);
   const deOtra = ajeno ? el('div', { class: 'franja azul', id: 'invVerAjeno' }, [el('span', { text: listaAqui() ? 'Se registró con otro permiso de gerencia (otro gerente, o una clave de antes): con el de ahora ni se manda ni se pregunta por él. Sigue su camino cuando este aparato vuelva a tenerlo.' : 'Se registró con otra clave de gerencia: con la de ahora ni se manda ni se pregunta por él. Sigue su camino cuando esa persona entre con la suya.' })]) : null;
-  const volver = vuelve ? el('button', { type: 'button', id: 'invVolver', text: m.tipo === N.INV.RECIBIR ? 'Quitar (no se mandó)' : 'Devolver a la lista', onclick: () => invDevolver(m.id) }) : null;
+  const volver = vuelve ? el('button', { type: 'button', id: 'invVolver', text: N.invBotonVolver(m), onclick: () => invDevolver(m.id) }) : null;
   const noVuelve = !vuelve && m.estado === 'pendiente' ? el('p', { class: 'pie', id: 'invNoVuelve', text: 'Se intentó mandar y no se sabe si llegó: por eso no se puede devolver a la lista. Se sigue mandando solo; el servidor no lo mete dos veces.' }) : null;
   const deQuien = m.gerente ? ' · ' + m.gerente : '';
   hoja(invTitulo(m), [el('p', {}, [el('span', { class: 'chipE ' + c[0], text: c[1] }), ' ' + fechaBonita(m.dia) + ' ' + String(m.hora).slice(0, 5) + deQuien + (m.nota ? ' · ' + m.nota : '')]),
@@ -525,11 +538,12 @@ async function invDevolver(id) {
   if (!m || !N.invPuedeVolver(m)) return;
   const antesB = I.borrador, antesM = I.movs;
   const esRec = m.tipo === N.INV.RECIBIR;      // (W4) lo de recibir no vuelve a la lista de llegadas: se quita, y el traspaso sigue en camino
+  const avisoRec = N.invAvisoQuitado(m);      // (AP) lo que elimino gerencia si se mando, pero no entro: se dice distinto
   I.borrador = esRec ? I.borrador : N.invDevolver(I.borrador, m); I.movs = I.movs.filter(x => x.id !== id);
   try { await invGuardar(); } catch (e) { I.borrador = antesB; I.movs = antesM; enHoja('No se pudo guardar en este aparato.'); return; }
   if (!invPorMandar()) { S.invError = ''; S.invParado = false; }
   cerrarHoja(); pintarInv();
-  aviso(esRec ? 'Quitado: no se mandó nada; el traspaso ' + m.operacion + ' sigue en camino' : 'Devuelto a la lista: ' + invPl(m.codigos, 'código', 'códigos') + ', ' + invPl(m.piezas, 'pieza', 'piezas'), 3000);
+  aviso(esRec ? avisoRec : 'Devuelto a la lista: ' + invPl(m.codigos, 'código', 'códigos') + ', ' + invPl(m.piezas, 'pieza', 'piezas'), 3000);
 }
 // (W3.5) lo registrado con otra clave que nunca se mando: quien esta delante dice que es suyo y sale con su clave
 function invSonMios() {
