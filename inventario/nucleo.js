@@ -122,6 +122,42 @@
   }
   /* LO QUE 'bajar' DICE DEL APARATO EN MODO LISTA (tambien cuando contesta 'igual'): null si la respuesta no es de modo lista;
      si lo es, { venta: puede vender, gerente: la etiqueta de su gerente o '' }. */
+  /* (SUP, 24/12) LA SUPERVISION CON VARIAS TIENDAS. 'alta' y 'bajar' pueden decir que tiendas puede VER este aparato ('verTiendas':
+     nombres). Lo que llega es dato: solo textos de 1 a 40 letras, en una linea, sin repetir y 12 como mucho. null = la respuesta
+     no lo dice (se deja lo que hubiera); [] = lo dice y no hay ninguna de mas. */
+  function verTiendasDe(r) {
+    if (!r || typeof r !== 'object' || !Array.isArray(r.verTiendas)) return null;
+    var out = [], visto = Object.create(null);
+    r.verTiendas.forEach(function (x) {
+      if (typeof x !== 'string') return;
+      var t = x.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 40 || visto[t] || out.length >= 12) return;
+      visto[t] = true; out.push(t);
+    });
+    return out;
+  }
+  /* el sufijo de la memoria (base de datos del aparato) de una tienda que se mira: minusculas sin acentos, letras y numeros unidos
+     por guiones. '' si no sale nada que sirva: esa tienda no se puede mirar */
+  function sufijoTienda(nombre) {
+    var s = typeof nombre === 'string' ? nombre : '';
+    if (s.normalize) s = s.normalize('NFD');
+    s = s.replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return s.length > 40 ? '' : s;
+  }
+  /* las tiendas que ofrece el selector: la del aparato la primera y detras las demas de la lista. Se quedan fuera las que no dan
+     sufijo y las que darian el MISMO sufijo que otra anterior (o que la del aparato): dos tiendas no comparten memoria nunca */
+  function tiendasParaVer(propia, lista) {
+    var p = typeof propia === 'string' ? propia : '', out = p ? [p] : [], usados = Object.create(null);
+    if (!p) return out;
+    usados[sufijoTienda(p)] = true;
+    (Array.isArray(lista) ? lista : []).forEach(function (t) {
+      if (typeof t !== 'string' || t === p) return;
+      var s = sufijoTienda(t);
+      if (!s || usados[s]) return;
+      usados[s] = true; out.push(t);
+    });
+    return out;
+  }
   function listaDe(r) {
     if (!r || typeof r !== 'object' || r.ok !== true || r.lista !== true) return null;
     return { venta: r.venta !== false, gerente: txt(r.gerente).trim() };
@@ -580,6 +616,28 @@
   /* (23/12) LOS TICKETS QUE GERENCIA ANULO DESDE LA MATRIZ. Su fila ANULA no esta en ENTRADA (vive en otra pestana del LIBRO, con el
      dia en que se anulo), asi que no llega entre las filas: el extremo da sus ids en 'dia', campo 'anuladas'. Lo que llega del
      servidor se mira antes de usarlo: solo textos, sin repetir, 500 como mucho. Sin el campo (un extremo de antes), []. */
+  /* (HG, 25/12; DIFF del extremo de Cowork) LAS HORAS QUE PAGA LA NOMINA de un dia: 'dia' las trae en 'horasG', una linea por
+     vendedora: { vendedora, horas, origen }, con origen 'marcada' (sus marcas, ya redondeadas como las paga la nomina), 'ajustada'
+     (por gerencia) o 'sola' (el turno lo cerro el sistema). Lo que llega es dato: solo lineas con nombre (texto de 1 a 80), horas
+     numero entre 0 y 24 y uno de esos tres origenes; una por vendedora (manda la ultima). Devuelve [{ n, min, origen }], o null si
+     la respuesta no lo dice (un extremo de antes): entonces se usan las marcas de la tablet, como siempre. */
+  /* EL NOMBRE, LLANO: sin espacios a los lados y con los de dentro de uno en uno, para comparar el que escribe la tablet con el
+     que dice la nomina (dos espacios seguidos o un tabulador no hacen otra persona). '' si no es texto. */
+  function nombreLlano(s) { return typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''; }
+  function horasGDe(r) {
+    if (!r || typeof r !== 'object' || !Array.isArray(r.horasG)) return null;
+    var out = [];
+    r.horasG.forEach(function (x) {
+      if (!x || typeof x !== 'object') return;
+      var n = nombreLlano(x.vendedora), h = x.horas, o = typeof x.origen === 'string' ? x.origen.trim() : '';
+      if (!n || n.length > 80 || typeof h !== 'number' || !isFinite(h) || h < 0 || h > 24) return;
+      if (o !== 'marcada' && o !== 'ajustada' && o !== 'sola') return;
+      var y = { n: n, min: Math.round(h * 60), origen: o }, i = -1;
+      out.forEach(function (z, k) { if (z.n === n) i = k; });
+      if (i >= 0) out[i] = y; else out.push(y);
+    });
+    return out;
+  }
   function anuladasDe(r) {
     var a = r && r.anuladas, out = [], hay = Object.create(null);
     if (!Array.isArray(a)) return out;
@@ -1556,19 +1614,36 @@
      MARCADAS en la tablet: la nomina paga por medias horas, con el horario acordado y con los ajustes de gerencia.
      d: { neto, tickets: [el neto de cada ticket], min: minutos marcados }; regla: { porHora, pct, tope, porJornada, plusDesde, pctPlus };
      metas: [{ meta, pct }] de menor a mayor. Devuelve { horas, sueldo, comision, pct (el que se aplico), porMeta, topada, tope, plus: { n, venta } }. */
-  function pagoAprox(d, regla, metas) {
+  /* (colectiva, 24/12) true si la tienda entera (lo vendido entre todas en la semana) ya llego a su meta colectiva: llegar justo cuenta */
+  function colectivaHecha(total, colec) { return !!(colec && M.N(colec.meta) > 0 && M.N(total) >= M.N(colec.meta)); }
+  /* (David, 24/12 17:57) LA COMISION POR TICKET de una tienda sin horas ni metas (Boutique): el porcentaje de CADA ticket de 'desde'
+     pesos o mas (justo 'desde' ya cuenta). Los tickets menores no comisionan y no se suman entre si. tickets: el neto de cada ticket
+     de la semana (sin los anulados). Devuelve { comision, n: cuantos tickets comisionan, venta: lo que suman, pct, desde }.
+     Sin regla, o con una sin cifra o sin porcentaje, la comision es 0. Es APROXIMADA: lo que se paga lo calcula la nomina. */
+  function comisionTickets(tickets, regla) {
+    var desde = M.N(regla && regla.desde), pct = M.N(regla && regla.pct), venta = 0, n = 0;
+    if (desde > 0 && pct > 0) (Array.isArray(tickets) ? tickets : []).forEach(function (x) { var v = M.N(x); if (v >= desde) { venta += v; n++; } });
+    return { comision: M.red2(venta * pct / 100), n: n, venta: M.red2(venta), pct: pct > 0 ? pct : 0, desde: desde > 0 ? desde : 0 };
+  }
+  function pagoAprox(d, regla, metas, colec) {
     d = d || {}; regla = regla || {};
     var neto = M.N(d.neto), horas = Math.max(0, M.N(d.min)) / 60;
     var ventaPlus = 0, nPlus = 0;
     (d.tickets || []).forEach(function (t) { var x = M.N(t); if (x > M.N(regla.plusDesde)) { ventaPlus += x; nPlus++; } });
     var hecha = null;
     (metas || []).forEach(function (m) { if (m && m.meta > 0 && neto >= m.meta) hecha = m; });      /* la mas alta que ya alcanzo */
+    /* (colectiva, 24/12) colec = { pct } SOLO si la tienda entera ya llego a su meta colectiva (lo decide quien llama): cuenta como
+       meta alcanzada con ese porcentaje, salvo que ella sola ya tenga uno igual o mayor (la nomina: alcanzada = su meta O la colectiva) */
+    var porColec = false;
+    if (colec && M.N(colec.pct) > 0 && (!hecha || M.N(colec.pct) > M.N(hecha.pct))) { hecha = { meta: M.N(colec.meta), pct: M.N(colec.pct) }; porColec = true; }
     var tope = (regla.porJornada > 0 ? horas / regla.porJornada : 0) * M.N(regla.tope);
     var ord = (neto - ventaPlus) * M.N(regla.pct) / 100;
     var comBase = Math.max(0, hecha ? neto * hecha.pct / 100 : Math.min(ord, tope));
     var comPlus = hecha ? 0 : ventaPlus * M.N(regla.pctPlus) / 100;
-    return { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
-             topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+    var r = { horas: horas, sueldo: M.red2(horas * M.N(regla.porHora)), comision: M.red2(comBase + comPlus), pct: hecha ? hecha.pct : M.N(regla.pct), porMeta: !!hecha,
+              topada: !hecha && ord > tope, tope: M.red2(tope), plus: { n: nPlus, venta: M.red2(ventaPlus) } };
+    if (porColec) r.porColectiva = true;      /* solo cuando aplica: lo demas sale igual que antes */
+    return r;
   }
 
   return {
@@ -1586,7 +1661,11 @@
     invZonas: invZonas, invSabe: invSabe, invFaltas: invFaltas, invMovimiento: invMovimiento, invCuerpo: invCuerpo, invTrasMandar: invTrasMandar, invTrasEstado: invTrasEstado,
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
-    pagoAprox: pagoAprox,      /* (22/12) */
+    pagoAprox: pagoAprox, colectivaHecha: colectivaHecha,      /* (22/12) */
+    verTiendasDe: verTiendasDe, sufijoTienda: sufijoTienda, tiendasParaVer: tiendasParaVer,      /* (SUP, 24/12) */
+    comisionTickets: comisionTickets,      /* (David, 24/12) */
+    horasGDe: horasGDe,      /* (HG, 25/12) */
+    nombreLlano: nombreLlano,
     INV_NO_ESTA: INV_NO_ESTA, INV_POR_APROBAR: INV_POR_APROBAR, INV_DET_MAX: INV_DET_MAX, invQueEliminada: invQueEliminada, invMotivo: invMotivo, invLineaEliminada: invLineaEliminada, invBotonVolver: invBotonVolver, invAvisoQuitado: invAvisoQuitado, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,

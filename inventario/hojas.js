@@ -69,7 +69,7 @@ function acciones(txt, fn) {
 // cerrada se avisa y hace falta un SEGUNDO toque (puede haberla abierto la otra tablet sin que esta lo sepa, o llegar una
 // clienta despues del cierre). El turno y la caja mismos van sin guarda (opc.libre).
 function guardaDia() {
-  if (window.__sinGuarda || !S.vendedora) return { que: '', texto: '' };      // __sinGuarda: solo las simulaciones de la venta, que no abren el dia
+  if (window.__sinGuarda || !S.vendedora || sinTurno()) return { que: '', texto: '' };      // (24/12) en una tienda sin turno no se pide entrada ni caja      // __sinGuarda: solo las simulaciones de la venta, que no abren el dia
   return N.puedeOperar(turnoDe(S.vendedora.nombre), cajaHoy(), hoy());
 }
 async function marcarPasoAqui(paso) {      // desde el aviso de una hoja: marca la entrada o el regreso sin cerrar la hoja
