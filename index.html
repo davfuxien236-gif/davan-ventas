@@ -38,6 +38,8 @@
   header { position:sticky; top:calc(env(safe-area-inset-top, 0px) + var(--perfil-alto, 0px)); z-index:3; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding-block:10px;
            padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); background:var(--cab); color:var(--sobre-cab); }
   header .tienda { font-size:19px; font-weight:700; }
+  header .tienda.elige { cursor:pointer; border:1px solid rgba(255,255,255,.45); border-radius:10px; padding:4px 10px; background:rgba(255,255,255,.12); }      /* (SUP, 24/12) varias tiendas que ver: el nombre es el boton */
+  header .tienda.elige::after { content:' \25BE'; font-weight:400; }
   header button { min-height:38px; padding:6px 12px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.4); color:var(--sobre-cab); font-weight:600; }
   header .dato { font-size:14px; opacity:.96; }
   header .hueco { flex:1; }
@@ -132,6 +134,8 @@
   .dos { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
   .menu button { display:block; width:100%; text-align:left; margin-top:8px; }
   .menu small { display:block; color:var(--suave); font-weight:400; }
+  .menu button.sel { border-color:var(--verde); box-shadow:inset 0 0 0 1px var(--verde); }
+  .menu small:empty { display:none; }
   .quien button { display:block; width:100%; margin-top:10px; min-height:58px; font-size:19px; }
   .quien small { display:block; color:var(--suave); font-size:14px; font-weight:400; }
   #cajaBotones { margin-top:12px; flex-wrap:wrap; }
@@ -318,7 +322,7 @@
   </section>
 
   <section id="vMetas" class="oculto">
-    <h2 style="margin-top:4px">Metas de la semana</h2>
+    <h2 style="margin-top:4px" id="metasTitulo">Metas de la semana</h2>
     <div class="tarjeta" id="metasVista"></div>
   </section>
 
