@@ -532,6 +532,55 @@
     if (f.length) return fin(f, []);
     return fin([], [hecho(ctx, 'EFECTIVO', b.tipo, { monto: M.red2(m), notas: limpio(con + (det ? ': ' + det : '')) })]);
   }
+  /* (28/12; David 23/12 08:19 y 27/12 14:29) LA SALIDA CON SU BOTON: 'Pago de sueldo', 'Adelanto de sueldo', 'Retiro' u 'Otra
+     salida'. Sigue siendo UNA SALIDA DE EFECTIVO de siempre (clase EFECTIVO, tipo Salida): lo nuevo va en 'notas', con el
+     formato acordado con el resumen de caja del CONTROL: '<que>: <quien>' y, si hay nota, ' - <nota>'. 'Otra salida' es la de
+     antes: concepto escrito y detalle.
+     b = { que, monto, quien, nota, concepto, detalle, vendedoras: [nombres de esta tienda] }. El sueldo y el adelanto son de una
+     vendedora DE LA LISTA; el retiro lo hace cualquiera (David, 23/12 09:11: 'Todos pueden hacer retiro'): un nombre escrito. */
+  var SALIDAS = ['Pago de sueldo', 'Adelanto de sueldo', 'Retiro', 'Otra salida'];
+  function nombreSalida(s) { return limpio(txt(s).replace(/\s+-\s+/g, ' ').replace(/[:]/g, ' ')).slice(0, 60); }      /* ni ' - ' ni ':' dentro del nombre: son los separadores */
+  function salida(ctx, b) {
+    b = b || {};
+    var que = txt(b.que), f = [];
+    if (SALIDAS.indexOf(que) < 0) return fin(['que salida es (pago de sueldo, adelanto, retiro u otra)'], []);
+    if (que === 'Otra salida') return efectivo(ctx, { tipo: 'Salida', monto: b.monto, concepto: b.concepto, detalle: b.detalle });
+    var quien = nombreSalida(b.quien), nota = limpio(b.nota), deLista = que !== 'Retiro';
+    if (!(num(b.monto) > 0)) f.push('el monto');
+    if (!quien) f.push(deLista ? 'de quien es' : 'quien retira');
+    else if (deLista && (b.vendedoras || []).indexOf(quien) < 0) f.push('una vendedora de esta tienda (' + quien + ' no esta en la lista)');
+    if (f.length) return fin(f, []);
+    return efectivo(ctx, { tipo: 'Salida', monto: b.monto, concepto: que, detalle: quien + (nota ? ' - ' + nota : '') });
+  }
+  /* lo que dice 'notas' de una salida hecha con su boton: { que, quien, nota }; que: '' si es de las escritas a mano */
+  function claseSalida(notas) {
+    var s = txt(notas), i, k, r;
+    for (i = 0; i < 3; i++) {
+      if (s.indexOf(SALIDAS[i] + ': ') === 0) {
+        r = s.slice(SALIDAS[i].length + 2); k = r.indexOf(' - ');
+        return { que: SALIDAS[i], quien: (k < 0 ? r : r.slice(0, k)).trim(), nota: k < 0 ? '' : r.slice(k + 3).trim() };
+      }
+    }
+    return { que: '', quien: '', nota: '' };
+  }
+  /* (28/12) una 'Otra salida' cuyo concepto suena a sueldo o adelanto: se avisa UNA vez, por si era para su boton */
+  function suenaASueldo(s) { return /adelant|anticip|sueldo|salario|n[oó]mina|quincena/i.test(txt(s)); }
+  /* (28/12; David 27/12 14:29: 'se reste o se notifique en estos resumenes finales para hacer los pagos') LO QUE CADA VENDEDORA SACO
+     DE LA CAJA CON SU BOTON, de unas filas: { '<nombre llano>': { adelantos, pagos } }. Solo las salidas de efectivo hechas con el
+     boton del adelanto o del pago de sueldo (lo escrito a mano no se clasifica aqui: lo hace el CONTROL). Cada fila cuenta UNA vez
+     (por su id), aunque llegue repetida. */
+  function sueldosDeCaja(filas) {
+    var out = Object.create(null), visto = Object.create(null);
+    (filas || []).forEach(function (f) {
+      if (!f || f.clase !== 'EFECTIVO' || f.tipo !== 'Salida') return;
+      var c = claseSalida(f.notas), m = M.N(f.monto), id = txt(f.id);
+      if ((c.que !== 'Adelanto de sueldo' && c.que !== 'Pago de sueldo') || !nombreLlano(c.quien) || !(m > 0)) return;
+      if (id) { if (visto[id]) return; visto[id] = true; }
+      var k = nombreLlano(c.quien), o = out[k] || (out[k] = { adelantos: 0, pagos: 0 });
+      if (c.que === 'Adelanto de sueldo') o.adelantos = M.red2(o.adelantos + m); else o.pagos = M.red2(o.pagos + m);
+    });
+    return out;
+  }
   /* TURNO: tipo ENTRADA, PAUSA, REGRESO o SALIDA. 'est' es lo que dice estadoTurno de esa vendedora: { estado: 'fuera',
      'dentro' o 'pausa', deOtroDia, cruza, cerradoSolo }.
      (David, 22/12 12:07) EL CIERRE SOLO: 'a partir de las 2 de la manana es totalmente un cierre automatico'. Un turno que sigue
@@ -1651,7 +1700,7 @@
     secretoValido: secretoValido, secretoNuevo: secretoNuevo, altaDe: altaDe, listaDe: listaDe, faltaPermiso: faltaPermiso, claveDeLista: claveDeLista, LISTA_PARAN: LISTA_PARAN,
     fechaMx: fechaMx, reloj: reloj, desfaseMin: desfaseMin, nuevoDispositivo: nuevoDispositivo, azar4: azar4, idOperacion: idOperacion,
     venta: venta, apartado: apartado, abono: abono, entrega: entrega, cambio: cambio, devolucion: devolucion, mover: mover,
-    efectivo: efectivo, turno: turno, pasosDeTurno: pasosDeTurno, estadoTurno: estadoTurno, caja: caja, anula: anula,
+    efectivo: efectivo, salida: salida, SALIDAS: SALIDAS, claseSalida: claseSalida, suenaASueldo: suenaASueldo, sueldosDeCaja: sueldosDeCaja, turno: turno, pasosDeTurno: pasosDeTurno, estadoTurno: estadoTurno, caja: caja, anula: anula,
     resumen: resumen, puedeAnular: puedeAnular, apartados: apartados, buscar: buscar,
     tanda: tanda, trasSubir: trasSubir, espera: espera, estadoHoja: estadoHoja, comprobarMias: comprobarMias, unirDia: unirDia,
     otrosDeHoy: otrosDeHoy, turnos: turnos, marcasDeTurno: marcasDeTurno, propuestaInicio: propuestaInicio, estadoCaja: estadoCaja, arqueo: arqueo, copia: copia,
