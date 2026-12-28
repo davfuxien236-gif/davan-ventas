@@ -197,6 +197,7 @@
   .sincod { display:inline-block; padding:0 7px; margin-right:6px; border:1px solid var(--ambar-b); border-radius:6px; background:var(--ambar2); color:var(--ambar); font-size:12px; font-weight:700; line-height:1.55; white-space:nowrap; vertical-align:middle; }
   .condesc { display:inline-block; padding:0 7px; margin-right:6px; border:1px solid var(--azul-b); border-radius:6px; background:var(--azul2); color:var(--azul); font-size:12px; font-weight:700; line-height:1.55; white-space:nowrap; vertical-align:middle; }      /* (David, 21/12) un ticket con descuento */
   #verCab { margin-bottom:12px; }
+  #hoyResumen { margin-bottom:12px; } #hoyResumen .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; } #hoyResumen .al button { min-height:44px; }      /* (28/12) el resumen del dia de la tienda sin caja */
   #verCab .nums { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px 12px; }
   #verCab .num b { display:block; font-size:24px; line-height:1.15; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   #verCab .num span { color:var(--suave); font-size:14px; }
@@ -294,6 +295,7 @@
         <h2 id="hoyTitulo">Lo de hoy</h2>
         <div id="verDias" class="chips dias oculto"></div>
         <div id="verCab" class="tarjeta oculto"></div>
+        <div id="hoyResumen" class="tarjeta oculto"></div>
         <ul id="hoyLista"></ul>
         <div class="pie" id="hoyPie"></div>
       </div>
