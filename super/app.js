@@ -40,6 +40,10 @@ const META_COLECTIVA = { 'Zipolite': { meta: 25000, pct: 7 } };
 const TIENDA_SIN_TURNO = { 'Boutique': true };
 const COMISION_TICKET = { 'Boutique': { desde: 1000, pct: 5 } };
 function sinTurno() { return !!(S.cfg && TIENDA_SIN_TURNO[S.cfg.tienda] === true); }
+// (28/12; David 09:49: 'si en la pantalla de hoy dice resumen cuanto va en tarjeta y cuanto va en efectivo, es suficiente y podemos de
+// hecho quitar esa pestana para boutique') LA TIENDA SIN TURNO TAMPOCO TIENE CAJA EN SU PANTALLA: sin pestana Caja (ni abrirla, ni
+// cerrarla, ni entradas o salidas de efectivo) y con el resumen del dia en Hoy. La supervision sigue viendo su pestana Caja.
+function sinCaja() { return !SOLO_VER && sinTurno(); }
 const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
 const SEMANA_ANT_REFRESCO_MS = 6 * 3600000;      // (27/12) un dia de la semana PASADA (ya cerrada) se vuelve a pedir, como mucho, cada seis horas
 const VER_DIA_VUELVE_MS = 600000;        // (22/12) en la tienda, un dia anterior que se esta mirando vuelve solo a hoy a los 10 minutos
@@ -277,7 +281,7 @@ function ventaSePuede() { if (SOLO_INV) return false; const l = listaAqui(); ret
 function invSePuede() { if (SOLO_VER) return false; const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
 function verPestanas() {
   const v = ventaSePuede();
-  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja' || d === 'vMetas') : d === 'vInv' ? invSePuede() : v); });
+  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja' || d === 'vMetas') : d === 'vInv' ? invSePuede() : d === 'vCaja' && sinCaja() ? false : v); });      // (28/12) la tienda sin caja no tiene esa pestana
 }
 const vistaAbierta = id => { const e = $(id); return !!e && !e.classList.contains('oculto'); };      // (22/12) una vista que la pagina no trae cuenta como cerrada
 // un aparato sin permiso de venta (el celular de una gerente) abre en Inventario
@@ -817,7 +821,7 @@ function pintarHoy() {
   N.actividad(r.tickets, N.movimientosCaja(fv, dv)).slice(0, SOLO_VER || otro ? 300 : 40).forEach(x => {
     if (x.que === 'efectivo') {
       const m = x.m, fila = fv.find(f => f.id === m.id), est = fila ? fila.estado : '';
-      ul.appendChild(el('li', { class: 'efe', 'data-q': m.que }, [el('button', { type: 'button', onclick: () => { if (otro && !SOLO_VER) return; verVista('vCaja'); pintarTodo(); } }, [
+      ul.appendChild(el('li', { class: 'efe', 'data-q': m.que }, [el('button', { type: 'button', onclick: () => { if ((otro && !SOLO_VER) || sinCaja()) return; verVista('vCaja'); pintarTodo(); } }, [
         el('span', { class: 'h', text: m.hora.slice(0, 5) }), el('span', { class: 'que', text: m.que + (m.notas ? ': ' + m.notas : '') }),
         el('span', { class: 'm', text: (m.signo < 0 ? '− ' : '') + pesos(m.monto) }),
         el('span', { class: 'abajo' }, [m.vendedora + ' ',
@@ -843,6 +847,7 @@ function pintarHoy() {
     pintarVerCab(r); pintarCaja(r); return;
   }
   if (otro) {      // en la tienda, un dia anterior: solo su lista y su cuenta; la pestana Caja sigue siendo la de hoy
+    pintarHoyResumen(null);      // (28/12) el resumen es solo de hoy
     const vivos = r.tickets.filter(t => !t.anulado).length;
     $('hoyPie').textContent = !diaTraidoVer(dv) ? textoDiaSinTraer(dv) :
       (!r.tickets.length ? 'Ese día no hubo ningún ticket. ' : vivos + ' ticket(s) · venta neta ' + pesos(r.ventaNeta) + '. ') + 'Para volver a lo de hoy, toca «Hoy».';
@@ -850,6 +855,7 @@ function pintarHoy() {
   }
   $('hoyPie').textContent = !r.tickets.length ? 'Todavía no hay nada hoy en esta tablet.' :
     deOtra ? r.tickets.length + ' ticket(s) hoy: ' + (r.tickets.length - deOtra) + ' de esta tablet y ' + deOtra + ' de la otra' : r.tickets.length + ' ticket(s) hoy en esta tablet';
+  pintarHoyResumen(r);      // (28/12) en la tienda sin caja, el resumen del dia va aqui
   pintarCaja(r);
 }
 function pintarCaja(r) {
@@ -893,6 +899,28 @@ function pintarCaja(r) {
     const ok = await traerDia(); aviso(ok ? 'Traído lo de la otra tablet' : 'No se pudo traer ahora'); pintarTodo();
   } }));
   caja.appendChild(bot);
+}
+
+// (28/12) EL RESUMEN DE HOY de la tienda sin caja: lo cobrado con cada forma (efectivo y tarjeta SIEMPRE, aunque vayan en cero; las demas,
+// si las hay) y la venta neta del dia con sus tickets. Son las mismas cuentas que ensenaba su pestana Caja. Con otra tablet en la
+// tienda, dice hasta donde llega lo suyo y deja traerlo. Solo de hoy: mirando un dia anterior no sale.
+function pintarHoyResumen(r) {
+  const c = $('hoyResumen'); if (!c) return;
+  vaciar(c);
+  const se = sinCaja() && !SOLO_INV && !viendoOtroDia() && !!r;
+  ver(c, se); if (!se) return;
+  const co = r.caja.cobrado, vivos = r.tickets.filter(t => !t.anulado).length, otra = hayOtraTablet(), dt = S.meta.diaTraido;
+  const dato = (x, y, fuerte, id) => c.appendChild(el('div', { class: 'dato2' + (fuerte ? ' fuerte' : ''), id: id || null }, [el('span', { text: x }), el('span', { text: y })]));
+  c.appendChild(el('div', { class: 'pie', id: 'hoyResTit', text: 'Resumen de hoy' }));
+  M.FORMAS_COBRO.forEach(f => { if (co[f] || f === 'Efectivo' || f === 'Tarjeta') dato('Cobrado con ' + M.verPago(f).toLowerCase(), pesos(co[f] || 0)); });
+  dato('Venta neta del día (' + vivos + (vivos === 1 ? ' ticket' : ' tickets') + ')', pesos(r.ventaNeta), true, 'hoyResVenta');
+  if (r.anuladasG.n) c.appendChild(el('div', { class: 'pie', id: 'hoyResAnulG', text: 'Gerencia anuló después ' + r.anuladasG.n + ' ticket(s) de este día (' + pesos(r.anuladasG.neto) + '): la venta ya no lo cuenta; lo cobrado no cambia.' }));
+  if (otra) c.appendChild(el('div', { class: 'al' }, [
+    el('span', { class: 'pie', id: 'hoyResOtra', text: dt && dt.dia === hoy() ? 'Con lo de la otra tablet hasta las ' + String(dt.hora || '').slice(11, 16) + (dt.truncada ? ' (hay más de 400 filas hoy: puede faltar algo)' : '') + '.' : 'Hay otra tablet con filas de hoy: aquí todavía no está lo suyo.' }),
+    el('button', { type: 'button', id: 'btnTraerDiaHoy', text: 'Traer lo de la otra tablet', onclick: async () => {
+      if (!enRed()) { aviso('Sin red: no se puede traer ahora'); return; }
+      const ok = await traerDia(); aviso(ok ? 'Traído lo de la otra tablet' : 'No se pudo traer ahora'); pintarTodo();
+    } })]));
 }
 
 function pintarTodo() { S.diaPintado = hoy(); pintarCabecera(); pintarFranjas(); pintarTicket(); pintarHoy(); if (vistaAbierta('vMetas')) pintarMetas(); }
