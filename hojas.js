@@ -414,13 +414,50 @@ function fRetiro() {
     r.nodo, campo('Motivo', motivo),
     acciones('Retirar', () => op(ctx => N.mover(ctx, Object.assign(r.datos(), { hacia: 'FUERA', tipos: listas().tipos, notas: motivo.value, nticket: resumenHoy().siguienteTicket })), 'Retiro guardado'))]);
 }
+// (28/12; David 23/12 08:19 y 27/12 14:29) LA SALIDA CON SU BOTON. Al elegir 'Salida' se pregunta que salida es: 'Pago de sueldo',
+// 'Adelanto de sueldo', 'Retiro' u 'Otra salida'. El sueldo y el adelanto son de una vendedora de la lista de la tienda (por
+// defecto, la que tiene la tablet); el retiro lo hace cualquiera (David, 23/12: 'Todos pueden hacer retiro'): la lista y 'Otra
+// persona', escrita. 'Otra salida' es la de antes (concepto escrito y detalle) y la entrada no cambia. Lo que se guarda es una
+// salida de efectivo de siempre: lo nuevo va en su nota (N.salida).
 function fEfectivo() {
-  let tipo = '';
+  let tipo = '', que = '', quien = S.vendedora ? S.vendedora.nombre : '', otra = false, avisada = null;
   const mon = importe('Monto'), con = textoLibre('Para qué'), det = textoLibre('Opcional'), op = operacion();
+  const nota = el('input', { type: 'text', autocomplete: 'off', placeholder: 'Nota (opcional)', id: 'efNota' });
+  const per = el('input', { type: 'text', autocomplete: 'off', placeholder: 'Nombre de quien retira', id: 'efPersona' });
+  const nombres = (S.meta.vendedoras || []).map(v => v[0]), resto = el('div', { id: 'efResto' });
+  const conId = (id, nodo) => { nodo.id = id; return nodo; };
+  const pinta = () => {
+    vaciar(resto);
+    const libre = () => { resto.appendChild(campo('Concepto', con)); resto.appendChild(campo('Detalle', det)); };
+    if (tipo === 'Entrada') { libre(); return; }
+    if (tipo !== 'Salida') return;
+    resto.appendChild(campo('Qué salida es', conId('efQue', chips(N.SALIDAS, v => { que = v; pinta(); }, que))));
+    const enLista = nombres.indexOf(quien) >= 0 ? quien : '';
+    if (que === 'Pago de sueldo' || que === 'Adelanto de sueldo') {
+      resto.appendChild(campo('De quién es', conId('efQuien', chips(nombres, v => { quien = v; }, enLista))));
+      resto.appendChild(campo('Nota', nota));
+    } else if (que === 'Retiro') {
+      resto.appendChild(campo('Quién retira', conId('efQuien', chips(nombres.concat(['Otra persona']), v => { otra = v === 'Otra persona'; if (!otra) quien = v; pinta(); }, otra ? 'Otra persona' : enLista))));
+      if (otra) resto.appendChild(campo('Quién', per));
+      resto.appendChild(campo('Nota', nota));
+    } else if (que === 'Otra salida') libre();
+  };
+  const armar = ctx => tipo !== 'Salida' ? N.efectivo(ctx, { tipo, monto: mon.value, concepto: con.value, detalle: det.value }) :
+    N.salida(ctx, { que, monto: mon.value, quien: que === 'Retiro' && otra ? per.value : quien, nota: nota.value, concepto: con.value, detalle: det.value, vendedoras: nombres });
+  const hecho = r => { const c = N.claseSalida(r.filas[0].notas); return c.que ? c.que + ' de ' + c.quien + ': anotado' : tipo + ' de efectivo anotada'; };
   hoja('Entrada o salida de efectivo', [
     el('p', { class: 'pie', text: 'Dinero que entra o sale de la caja sin ser una venta. Cuenta en el efectivo esperado al cerrar.' }),
-    campo('Qué es', chips(['Entrada', 'Salida'], v => { tipo = v; })), campo('Monto', mon), campo('Concepto', con), campo('Detalle', det),
-    acciones('Anotar', () => op(ctx => N.efectivo(ctx, { tipo, monto: mon.value, concepto: con.value, detalle: det.value }), () => tipo + ' de efectivo anotada'))]);
+    campo('Qué es', chips(['Entrada', 'Salida'], v => { tipo = v; pinta(); })), campo('Monto', mon), resto,
+    acciones('Anotar', () => {
+      // una 'Otra salida' que suena a sueldo o adelanto: se avisa UNA vez (por si era para su boton); el segundo toque la anota tal cual
+      const dicho = con.value + '|' + det.value;
+      if (tipo === 'Salida' && que === 'Otra salida' && N.suenaASueldo(dicho) && avisada !== dicho) {
+        avisada = dicho;
+        enHoja('Si es el sueldo o un adelanto de una vendedora, elige arriba «Pago de sueldo» o «Adelanto de sueldo»: así sale en su resumen. Si es otra cosa, toca Anotar otra vez.');
+        return false;
+      }
+      return op(armar, hecho);
+    })]);
 }
 
 // ------------------------------------------------------------------------------------------ el dia (W3): mi turno
