@@ -41,6 +41,7 @@ const TIENDA_SIN_TURNO = { 'Boutique': true };
 const COMISION_TICKET = { 'Boutique': { desde: 1000, pct: 5 } };
 function sinTurno() { return !!(S.cfg && TIENDA_SIN_TURNO[S.cfg.tienda] === true); }
 const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
+const SEMANA_ANT_REFRESCO_MS = 6 * 3600000;      // (27/12) un dia de la semana PASADA (ya cerrada) se vuelve a pedir, como mucho, cada seis horas
 const VER_DIA_VUELVE_MS = 600000;        // (22/12) en la tienda, un dia anterior que se esta mirando vuelve solo a hoy a los 10 minutos
 // (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
 const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
@@ -121,6 +122,12 @@ function diaVista() {
 }
 function viendoOtroDia() { return diaVista() !== hoy(); }
 function diaTraidoVer(d) { return S.semana && S.semana.lunes === lunesDe(hoy()) ? (S.semana.dias[d] || null) : null; }
+// (David, 27/12) LA SEMANA PASADA (de lunes a domingo, la anterior a la de hoy): sus siete dias y lo traido de cada uno
+function lunesAnt() { return diaMenos(lunesDe(hoy()), 7); }
+function diasSemanaAnt() { const l = lunesAnt(), out = []; for (let i = 0; i < 7; i++) out.push(diaMenos(l, -i)); return out; }
+function diaTraidoAnt(d) { return S.semanaAnt && S.semanaAnt.lunes === lunesAnt() ? (S.semanaAnt.dias[d] || null) : null; }
+// quien quiere ver la semana pasada: en la supervision, si la eligio; en la tienda, la vendedora elegida (solo la suya)
+function quierePasada() { return SOLO_VER ? !!S.metasPasada : !!S.vendedora; }
 function filasVista() { const d = diaVista(); if (d === hoy()) return S.filas; const t = diaTraidoVer(d); return t ? t.filas : []; }
 function resumenVista() { const d = diaVista(); return d === hoy() ? resumenHoy() : N.resumen(filasVista(), d, marca(), S.cfg ? S.cfg.dispositivo : '', anulGDe(d)); }
 function textoDiaSinTraer(d) {
@@ -972,7 +979,7 @@ async function actualizarVer(aMano, traer) {
   finally {
     S.actualizando = false; pintarTodo();
     if (aMano) aviso((S.meta.bajadoMs || 0) > antes ? (S.filas.length > n0 ? 'Actualizado: ' + (S.filas.length - n0) + ' fila(s) nuevas' : 'Ya estaba al día') : 'No se pudo actualizar ahora');
-    traerSemana(aMano && viendoOtroDia() ? diaVista() : false).catch(() => {});      // (22/12) los dias anteriores de la semana, por detras (al acabar se repinta solo)
+    traerSemana(aMano && viendoOtroDia() ? diaVista() : false).catch(() => {}).then(() => traerSemanaAnt(false)).catch(() => {});      // (22/12) los dias anteriores de la semana, por detras (al acabar se repinta solo); (27/12) y la pasada, si la esta mirando
   }
 }
 // quien esta en la tienda: de las marcas de turno que el telefono ha traido (las de hoy, y un turno que quedo abierto de otro dia)
@@ -1036,6 +1043,31 @@ async function traerSemana(forzar) {
   finally { sem.trayendo = false; repintarSemana(); }
   return algo;
 }
+// (David, 27/12) LOS SIETE DIAS DE LA SEMANA PASADA, con 'dia' (el servidor da cualquier dia del mes en curso y del anterior). Solo se
+// piden si alguien los va a ver (quierePasada): al abrir Metas, con «Actualizar» o al elegir 'Semana pasada' en la supervision. Nada se
+// guarda. Como esa semana ya esta cerrada, un dia traido vale seis horas (un minuto si se fuerza). Si un dia falla se deja ahi: se
+// reintenta la proxima vez que se pida, NUNCA solo (pintar no pide).
+async function traerSemanaAnt(forzar) {
+  if (!S.cfg || !enRed() || S.sinDia || S.permiso || S.mundoMalo || (S.parado && S.error) || !quierePasada()) return false;
+  const l = lunesAnt();
+  if (!S.semanaAnt || S.semanaAnt.lunes !== l) S.semanaAnt = { lunes: l, dias: Object.create(null), trayendo: false };
+  if (S.semanaAnt.trayendo) return false;
+  const piden = diasSemanaAnt().filter(d => { const t = S.semanaAnt.dias[d]; return !t || Date.now() - t.ms >= (forzar === true ? 60000 : SEMANA_ANT_REFRESCO_MS); });
+  if (!piden.length) return false;
+  const sem = S.semanaAnt; sem.trayendo = true; repintarSemana(); let algo = false;
+  try {
+    for (const d of piden) {
+      let r = null;
+      try { r = await llamar('dia', { dia: d }, 20000); } catch (e) { r = null; }
+      await alResponder(r);
+      if (!r || !r.ok || !Array.isArray(r.filas) || r.dia !== d || S.semanaAnt !== sem) break;
+      sem.dias[d] = { filas: N.unirDia([], r, S.cfg.dispositivo), ms: Date.now(), truncada: !!r.truncada, anuladas: N.anuladasDe(r), horasG: N.horasGDe(r) };
+      algo = true;
+    }
+  } catch (e) {}
+  finally { sem.trayendo = false; repintarSemana(); }
+  return algo;
+}
 // lo que hay que volver a pintar cuando llegan (o se empiezan a pedir) los dias de la semana: Metas, si esta abierta, y la lista, si mira otro dia
 function repintarSemana() {
   if (!S.cfg) return;
@@ -1057,8 +1089,9 @@ function minutosTurno(marcas, ahora) {
 }
 function horasMin(min) { return Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min'; }
 // la semana por vendedora: tickets sin anular, neto (el de hoy, aparte), minutos marcados, si esta en turno y los dias sin salida
-function semanaVer(rHoy) {
-  const h = hoy(), l = lunesDe(h), por = Object.create(null), orden = [], faltan = [];
+// (David, 27/12) pasada: la semana ANTERIOR entera (sus siete dias traidos con traerSemanaAnt); no lleva nada de hoy ni nadie 'en turno'
+function semanaVer(rHoy, pasada) {
+  const h = hoy(), l = pasada ? lunesAnt() : lunesDe(h), por = Object.create(null), orden = [], faltan = [];
   let truncada = false;
   const de = v => { const n = N.nombreLlano(String(v || '')) || 'Sin nombre'; if (!por[n]) { por[n] = { n, tickets: 0, neto: 0, hoy: 0, min: 0, enTurno: false, sinSalida: [], tks: [], nomina: 0, ajustados: 0, solas: 0 }; orden.push(por[n]); } return por[n]; };
   const suma = (r, esHoy) => r.tickets.forEach(t => {
@@ -1084,41 +1117,101 @@ function semanaVer(rHoy) {
       x.min += m.min; if (m.abierto && dia !== h) x.sinSalida.push(dia);
     });
   };
-  diasSemanaVer().forEach(d => {
-    const t = diaTraidoVer(d);
+  (pasada ? diasSemanaAnt() : diasSemanaVer()).forEach(d => {
+    const t = pasada ? diaTraidoAnt(d) : diaTraidoVer(d);
     if (!t) { faltan.push(d); return; }
     if (t.truncada) truncada = true;
     suma(N.resumen(t.filas, d, '', '', t.anuladas), false); horas(t.filas, d, t.horasG || null);
   });
   const dtH = S.meta.diaTraido;
-  suma(rHoy, true); horas(S.filas, h, dtH && dtH.dia === h && Array.isArray(dtH.horasG) ? dtH.horasG : null);
+  if (!pasada) { suma(rHoy, true); horas(S.filas, h, dtH && dtH.dia === h && Array.isArray(dtH.horasG) ? dtH.horasG : null); }
   orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; x.hoy = Math.round(x.hoy * 100) / 100; });
   return { lunes: l, domingo: diaMenos(l, -6), filas: orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1)), faltan, truncada };
 }
 // lo que dice de la meta: cuanto le falta para la siguiente y, si ya paso alguna, cual (lo que lleva lo dice la barra)
-function textoMetaVer(neto, metas) {
+function textoMetaVer(neto, metas, pasada) {
   if (!metas.length) return '';
   const hechas = metas.filter(m => neto >= m.meta), sig = metas.find(m => neto < m.meta), u = hechas[hechas.length - 1];
   if (!sig) return 'Meta alcanzada: ' + pesos(u.meta) + ' (' + u.pct + ' %)';
-  const falta = 'altan ' + pesos(sig.meta - neto) + ' para ' + pesos(sig.meta) + ' (' + sig.pct + ' %)';
-  return u ? 'Ya pasó ' + pesos(u.meta) + ' (' + u.pct + ' %) · f' + falta : 'F' + falta;      // sin otro porcentaje: se confundiria con el de la comision
+  const falta = (pasada ? 'altaron ' : 'altan ') + pesos(sig.meta - neto) + ' para ' + pesos(sig.meta) + ' (' + sig.pct + ' %)';      // (27/12) la semana cerrada, en pasado
+  return u ? (pasada ? 'Pasó ' : 'Ya pasó ') + pesos(u.meta) + ' (' + u.pct + ' %) · f' + falta : 'F' + falta;      // sin otro porcentaje: se confundiria con el de la comision
 }
 // (David, 22/12 09:44) LA PESTANA METAS, en la supervision y en la tienda: la semana de cada vendedora (del lunes a hoy) contra la meta de
 // su tienda: lo vendido, lo que le falta, lo de hoy y las horas marcadas. Se ven todas ('que si lo puedan ver el de todas, no pasa
 // nada'). (David, 22/12 17:34: 'como va su 5%, como va su salario base') Ensena tambien, APROXIMADOS, el sueldo por las horas marcadas y la
 // comision que lleva (N.pagoAprox, la cuenta de la nomina). Lo que se PAGA lo calcula el sistema (las horas que se pagan llevan sus reglas y
 // los ajustes de gerencia): cuando el sistema publique la semana, esto ensenara lo suyo y dejara de calcular.
+// (27/12) lo que se pinta de UNA vendedora en Metas: su fila y, debajo, su avance. o: { metas, tope, ct, colec, colecHecha, pasada }.
+// pasada: una semana ya cerrada (sin 'Vendido hoy' y con la meta dicha en pasado). (David, 27/12 21:43: 'que sume la comision mas el
+// salario base') y, al final, el TOTAL aproximado. La tienda que comisiona por ticket no lleva salario base: su total es su comision.
+function filaMetas(x, o) {
+  const out = [el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })])];
+  const det = [];
+  if (o.tope) {
+    const lleno = el('i'); lleno.style.width = Math.max(0, Math.min(100, 100 * x.neto / o.tope)) + '%';
+    det.push(el('div', { class: 'barra2' }, [lleno])); det.push(el('span', { class: 'pie meta', text: textoMetaVer(x.neto, o.metas, o.pasada) }));
+  }
+  // (David, 22/12 11:04: 'no entiendo a que corresponde ese numero de hoy') dos renglones, cada uno con su nombre entero
+  if (!o.pasada) det.push(el('span', { class: 'pie hoy', text: 'Vendido hoy: ' + pesos(x.hoy) }));
+  if (o.ct) {      // (24/12) por ticket: cuantos comisionan, cuanto suman y lo que dan. Sin horas ni salario base
+    const cm = N.comisionTickets(x.tks, o.ct);
+    det.push(el('span', { class: 'pie plus', text: 'Tickets de ' + pesos(o.ct.desde) + ' o más: ' + cm.n + (cm.n ? ' (' + pesos(cm.venta) + ')' : '') }));
+    det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(cm.comision) + (cm.n ? ' (' + o.ct.pct + '\u00a0% de ' + (cm.n === 1 ? 'ese ticket' : 'esos tickets') + ')' : '') }));
+    out.push(el('div', { class: 'avance' }, det));
+    return out;
+  }
+  const deNom = [x.ajustados ? (x.ajustados === 1 ? '1 día ajustado por gerencia' : x.ajustados + ' días ajustados por gerencia') : '', x.solas ? (x.solas === 1 ? '1 día cerrado por el sistema' : x.solas + ' días cerrados por el sistema') : ''].filter(Boolean);      // (HG, 25/12)
+  det.push(el('span', { class: 'pie horas', text: (x.nomina ? 'Horas de la semana: ' : 'Horas marcadas en la semana: ') + horasMin(x.min) + (deNom.length ? ' (' + deNom.join('; ') + ')' : '') + (x.enTurno ? ' · en turno' : '') + x.sinSalida.map(d => ' · falta su salida del ' + fechaBonita(d)).join('') }));
+  // (David, 22/12 17:34) lo que lleva ganado en la semana, aproximado: su sueldo por las horas marcadas y su comision
+  const pg = N.pagoAprox({ neto: x.neto, tickets: x.tks, min: x.min }, PAGO_SEMANA, o.metas, o.colecHecha ? o.colec : null);
+  det.push(el('span', { class: 'pie sueldo', text: 'Salario base (aprox.): ' + pesos(pg.sueldo) }));
+  det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(pg.comision) + ' (' + pg.pct + ' %' + (pg.porColectiva ? ' por la meta colectiva' : pg.porMeta ? ' por meta' :
+    pg.topada ? ', con el tope de ' + pesos(pg.tope) + ' por sus horas' + (pg.plus.n ? ' más ' + (pg.plus.n === 1 ? 'su venta plus' : 'sus ' + pg.plus.n + ' ventas plus') : '') : '') + ')' }));
+  det.push(el('span', { class: 'pie pagototal', text: 'Total (aprox.): ' + pesos(Math.round((pg.sueldo + pg.comision) * 100) / 100) }));      // (27/12)
+  out.push(el('div', { class: 'avance' + (o.tope && x.neto >= o.tope ? ' hecha' : '') }, det));
+  return out;
+}
+// (David, 27/12) en la supervision, Metas deja elegir la semana: la de hoy o la pasada (de todas las vendedoras)
+function elegirSemanaMetas(pasada) {
+  if (!SOLO_VER) return;
+  S.metasPasada = !!pasada; pintarMetas();
+  if (S.metasPasada) traerSemanaAnt(false).catch(() => {});
+}
+// (David, 27/12 21:43) EN LA TIENDA, debajo de la semana en curso: el resumen de la semana PASADA de la vendedora elegida en la tablet, y
+// SOLO el suyo ('de tal manera que no tienen que estar viendo lo de todas las demas'). El lunes lo de arriba vuelve a cero y esto es
+// lo que le queda de como cerro. Aproximado, como lo de arriba: lo que se paga lo calcula la nomina. o: { metas, tope, ct, colec }.
+function pintarMiSemanaPasada(c, o) {
+  const v = S.vendedora, hs = [];
+  let sp = null, fallo = false;
+  if (v) { try { sp = semanaVer(null, true); } catch (e) { sp = null; fallo = true; } }
+  hs.push(el('div', { class: 'pie', id: 'miPasadaTit', text: 'Semana pasada' + (v ? ' de ' + v.nombre : '') + ' (del ' + fechaBonita(lunesAnt()) + ' al ' + fechaBonita(diaMenos(lunesAnt(), -6)) + ')' }));
+  if (!v) hs.push(el('div', { class: 'pie', id: 'miPasadaNada', text: 'Elige quién vende para ver el resumen de su semana pasada.' }));
+  else if (fallo || !sp) hs.push(el('div', { class: 'pie', id: 'miPasadaNada', text: 'No se pudo hacer la cuenta de la semana pasada.' }));
+  else {
+    const total = Math.round(sp.filas.reduce((a, x) => a + x.neto, 0) * 100) / 100;      // la meta colectiva de ESA semana: lo de todas
+    const ll = N.nombreLlano(String(v.nombre)), x = sp.filas.find(f => f.n === ll) || null;
+    if (x) filaMetas(x, { metas: o.metas, tope: o.tope, ct: o.ct, colec: o.colec, colecHecha: N.colectivaHecha(total, o.colec), pasada: true }).forEach(e => hs.push(e));
+    else if (!sp.faltan.length) hs.push(el('div', { class: 'pie', id: 'miPasadaNada', text: v.nombre + (o.ct ? ' no tiene ventas' : ' no tiene ventas ni turnos') + ' en la semana pasada.' }));
+    if (sp.faltan.length) hs.push(el('div', { class: 'pie', id: 'miPasadaFalta', text: (S.semanaAnt && S.semanaAnt.trayendo ? 'Trayendo ' : !enRed() ? 'Sin red: falta traer ' : 'Falta traer ') + sp.faltan.length + (sp.faltan.length === 1 ? ' día' : ' días') + ' de la semana pasada' + (x ? ': lo de arriba es solo una parte.' : '.') }));
+    if (sp.truncada) hs.push(el('div', { class: 'pie', text: 'Algún día de la semana pasada tiene más de 400 filas: puede faltar algo.' }));
+  }
+  c.appendChild(el('div', { class: 'porvend semana', id: 'miSemanaPasada' }, hs));
+}
 function pintarMetas() {
   const c = $('metasVista');
   if (!S.cfg || !c) return;
   vaciar(c);
+  const pas = SOLO_VER && !!S.metasPasada;      // (27/12) la supervision mirando la semana pasada (de todas)
   let sv = null;
-  try { sv = semanaVer(resumenHoy()); } catch (e) { c.appendChild(el('div', { class: 'pie', id: 'metasFallo', text: 'No se pudo hacer la cuenta de la semana. Lo de hoy y la caja siguen en sus pestañas.' })); return; }
+  try { sv = semanaVer(pas ? null : resumenHoy(), pas); } catch (e) { c.appendChild(el('div', { class: 'pie', id: 'metasFallo', text: 'No se pudo hacer la cuenta de la semana. Lo de hoy y la caja siguen en sus pestañas.' })); return; }
   const metas = METAS_SEMANA[S.cfg.tienda] || [], tope = metas.length ? metas[metas.length - 1].meta : 0;
   const colec = META_COLECTIVA[S.cfg.tienda] || null, totalTienda = Math.round(sv.filas.reduce((a, x) => a + x.neto, 0) * 100) / 100;      // (colectiva) lo de todas
   const colecHecha = N.colectivaHecha(totalTienda, colec);
   const ct = COMISION_TICKET[S.cfg.tienda] || null;      // (24/12) la tienda que comisiona por ticket (sin horas ni metas)
   const mt = $('metasTitulo'); if (mt) mt.textContent = ct ? 'Comisiones de la semana' : 'Metas de la semana';
+  if (SOLO_VER) c.appendChild(el('div', { class: 'chips', id: 'metasSemanas' }, [      // (27/12)
+    el('button', { type: 'button', id: 'btnSemEsta', class: pas ? '' : 'sel', text: 'Esta semana', onclick: () => elegirSemanaMetas(false) }),
+    el('button', { type: 'button', id: 'btnSemPasada', class: pas ? 'sel' : '', text: 'Semana pasada', onclick: () => elegirSemanaMetas(true) })]));
   const hs = [el('div', { class: 'pie', id: 'verSemanaTit', text: 'Semana del ' + fechaBonita(sv.lunes) + ' al ' + fechaBonita(sv.domingo) + (ct ? ' · comisión: ' + ct.pct + '\u00a0% de cada ticket de ' + pesos(ct.desde) + ' o más' : metas.length ? ' · meta por vendedora: ' + metas.map(m => pesos(m.meta) + ' (' + m.pct + ' %)').join(' y ') : '') })];
   if (colec) {      // (colectiva) la tienda entera contra su meta: una barra arriba, antes de las vendedoras
     const llenoC = el('i'); llenoC.style.width = Math.max(0, Math.min(100, 100 * totalTienda / colec.meta)) + '%';
@@ -1126,39 +1219,18 @@ function pintarMetas() {
       el('div', { class: 'filaC' }, [el('b', { text: 'Toda la tienda' }), el('span', { class: 'pie', text: 'meta colectiva' }), el('span', { class: 'm', id: 'metaColectivaTotal', text: pesos(totalTienda) })]),
       el('div', { class: 'barra2' }, [llenoC]),
       el('span', { class: 'pie meta', id: 'metaColectivaTxt', text: colecHecha ? 'Meta colectiva alcanzada: ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)'
-        : 'Faltan ' + pesos(colec.meta - totalTienda) + ' para la meta colectiva de ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)' })]));
+        : (pas ? 'Faltaron ' : 'Faltan ') + pesos(colec.meta - totalTienda) + ' para la meta colectiva de ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)' })]));
   }
-  sv.filas.forEach(x => {
-    hs.push(el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })]));
-    const det = [];
-    if (tope) {
-      const lleno = el('i'); lleno.style.width = Math.max(0, Math.min(100, 100 * x.neto / tope)) + '%';
-      det.push(el('div', { class: 'barra2' }, [lleno])); det.push(el('span', { class: 'pie meta', text: textoMetaVer(x.neto, metas) }));
-    }
-    // (David, 22/12 11:04: 'no entiendo a que corresponde ese numero de hoy') dos renglones, cada uno con su nombre entero
-    det.push(el('span', { class: 'pie hoy', text: 'Vendido hoy: ' + pesos(x.hoy) }));
-    if (ct) {      // (24/12) por ticket: cuantos comisionan, cuanto suman y lo que dan. Sin horas ni salario base
-      const cm = N.comisionTickets(x.tks, ct);
-      det.push(el('span', { class: 'pie plus', text: 'Tickets de ' + pesos(ct.desde) + ' o más: ' + cm.n + (cm.n ? ' (' + pesos(cm.venta) + ')' : '') }));
-      det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(cm.comision) + (cm.n ? ' (' + ct.pct + '\u00a0% de ' + (cm.n === 1 ? 'ese ticket' : 'esos tickets') + ')' : '') }));
-      hs.push(el('div', { class: 'avance' }, det));
-      return;
-    }
-    const deNom = [x.ajustados ? (x.ajustados === 1 ? '1 día ajustado por gerencia' : x.ajustados + ' días ajustados por gerencia') : '', x.solas ? (x.solas === 1 ? '1 día cerrado por el sistema' : x.solas + ' días cerrados por el sistema') : ''].filter(Boolean);      // (HG, 25/12)
-    det.push(el('span', { class: 'pie horas', text: (x.nomina ? 'Horas de la semana: ' : 'Horas marcadas en la semana: ') + horasMin(x.min) + (deNom.length ? ' (' + deNom.join('; ') + ')' : '') + (x.enTurno ? ' · en turno' : '') + x.sinSalida.map(d => ' · falta su salida del ' + fechaBonita(d)).join('') }));
-    // (David, 22/12 17:34) lo que lleva ganado en la semana, aproximado: su sueldo por las horas marcadas y su comision
-    const pg = N.pagoAprox({ neto: x.neto, tickets: x.tks, min: x.min }, PAGO_SEMANA, metas, colecHecha ? colec : null);
-    det.push(el('span', { class: 'pie sueldo', text: 'Salario base (aprox.): ' + pesos(pg.sueldo) }));
-    det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(pg.comision) + ' (' + pg.pct + ' %' + (pg.porColectiva ? ' por la meta colectiva' : pg.porMeta ? ' por meta' :
-      pg.topada ? ', con el tope de ' + pesos(pg.tope) + ' por sus horas' + (pg.plus.n ? ' más ' + (pg.plus.n === 1 ? 'su venta plus' : 'sus ' + pg.plus.n + ' ventas plus') : '') : '') + ')' }));
-    hs.push(el('div', { class: 'avance' + (tope && x.neto >= tope ? ' hecha' : '') }, det));
-  });
-  if (!sv.filas.length) hs.push(el('div', { class: 'pie', text: ct ? 'Sin ventas esta semana.' : 'Sin ventas ni turnos esta semana.' }));
-  if (sv.faltan.length) hs.push(el('div', { class: 'pie', id: 'verSemanaFalta', text: (S.semana && S.semana.trayendo ? 'Trayendo ' : !enRed() ? 'Sin red: falta traer ' : 'Falta traer ') + sv.faltan.length + (sv.faltan.length === 1 ? ' día' : ' días') + ' de la semana: lo de arriba es solo una parte.' }));
+  const o = { metas, tope, ct, colec, colecHecha, pasada: pas };
+  sv.filas.forEach(x => { filaMetas(x, o).forEach(e => hs.push(e)); });
+  if (!sv.filas.length) hs.push(el('div', { class: 'pie', text: pas ? (ct ? 'Sin ventas en la semana pasada.' : 'Sin ventas ni turnos en la semana pasada.') : ct ? 'Sin ventas esta semana.' : 'Sin ventas ni turnos esta semana.' }));
+  const trayendoEsa = pas ? !!(S.semanaAnt && S.semanaAnt.trayendo) : !!(S.semana && S.semana.trayendo);
+  if (sv.faltan.length) hs.push(el('div', { class: 'pie', id: 'verSemanaFalta', text: (trayendoEsa ? 'Trayendo ' : !enRed() ? 'Sin red: falta traer ' : 'Falta traer ') + sv.faltan.length + (sv.faltan.length === 1 ? ' día' : ' días') + (pas ? ' de la semana pasada' : ' de la semana') + ': lo de arriba es solo una parte.' }));
   if (sv.truncada) hs.push(el('div', { class: 'pie', text: 'Algún día de la semana tiene más de 400 filas: puede faltar algo.' }));
   c.appendChild(el('div', { class: 'porvend semana', id: 'verSemana' }, hs));
-  const ocupado = !!(S.metasTrayendo || S.actualizando || (S.semana && S.semana.trayendo));
-  const ds = diasSemanaVer().map(diaTraidoVer).filter(Boolean);
+  if (!SOLO_VER && !SOLO_INV) pintarMiSemanaPasada(c, { metas, tope, ct, colec });      // (27/12) en la tienda, debajo: la semana pasada SOLO de la vendedora elegida
+  const ocupado = !!(S.metasTrayendo || S.actualizando || (S.semana && S.semana.trayendo) || (S.semanaAnt && S.semanaAnt.trayendo));
+  const ds = (pas ? diasSemanaAnt().map(diaTraidoAnt) : diasSemanaVer().map(diaTraidoVer)).filter(Boolean);
   c.appendChild(el('div', { class: 'al' }, [
     el('span', { class: 'pie', id: 'metasAlDia', text: SOLO_VER ? textoAlDia() : ds.length ? 'Días anteriores, traídos a las ' + N.fechaMx(Math.min.apply(null, ds.map(t => t.ms))).hora.slice(0, 5) + '.' : '' }),
     el('button', { type: 'button', id: 'btnMetasActualizar', text: ocupado ? 'Actualizando…' : 'Actualizar', disabled: ocupado ? true : null, onclick: actualizarMetas })]));
@@ -1172,7 +1244,7 @@ async function actualizarMetas() {
   if (S.metasTrayendo) return;
   if (!enRed()) { aviso('Sin red: se ve lo que esta tablet tiene'); pintarMetas(); return; }
   S.metasTrayendo = true; pintarMetas();
-  try { if (hayOtraTablet()) await traerDia(); await traerSemana(true); } catch (e) {}
+  try { if (hayOtraTablet()) await traerDia(); await traerSemana(true); await traerSemanaAnt(false); } catch (e) {}      // (27/12) y lo que falte de la semana pasada
   finally { S.metasTrayendo = false; if (vistaAbierta('vMetas')) pintarMetas(); }
 }
 // las marcas de turno de un dia anterior, por vendedora: 'entró 09:01 · salió 16:46' (y si se quedo sin salida, lo dice)
@@ -1280,7 +1352,7 @@ function verVista(id) {
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
   if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
   if (id === 'vInv') pintarInv();
-  if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla
+  if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}).then(() => traerSemanaAnt(false)).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla; (27/12) y despues, si alguien la va a ver, la semana pasada
 }
 
 // --------------------------------------------------------------------------------------------------- camara y QR
