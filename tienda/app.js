@@ -690,11 +690,12 @@ function chipProv(nombre) {
   e.style.backgroundColor = c.fondo; e.style.color = c.tinta;
   return e;
 }
+const SUG_MAX = 30;
 function pintarSug() {
   const q = $('caja').value, ul = $('sug'), nada = $('sugNada');
   vaciar(ul); vaciar(nada); ver(nada, false);
   if (!q.trim()) return;
-  const r = N.buscar(S.arts, q, 8);
+  const r = N.buscar(S.arts, q, SUG_MAX);      // (28/12) eran 8: con un principio de codigo corto no salian todos y parecia que faltaba un articulo
   r.lista.forEach(a => {
     ul.appendChild(el('li', {}, [el('button', { type: 'button', onclick: () => { alTicket(a); $('caja').value = ''; pintarSug(); $('caja').focus(); } }, [
       el('span', { class: 'precio', text: precioArt(a) }), el('span', { text: etiquetaArt(a) }), el('br'),
@@ -1126,7 +1127,15 @@ function semanaVer(rHoy, pasada) {
   const dtH = S.meta.diaTraido;
   if (!pasada) { suma(rHoy, true); horas(S.filas, h, dtH && dtH.dia === h && Array.isArray(dtH.horasG) ? dtH.horasG : null); }
   orden.forEach(x => { x.neto = Math.round(x.neto * 100) / 100; x.hoy = Math.round(x.hoy * 100) / 100; });
-  return { lunes: l, domingo: diaMenos(l, -6), filas: orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1)), faltan, truncada };
+  // (28/12; David 27/12 14:29) LO QUE SACO DE LA CAJA CON SU BOTON. El adelanto cuenta en la semana en que se toma; el 'Pago de sueldo'
+  // es el de la semana ANTERIOR: lo retirado ESTA semana se le resta a la pasada. Solo a quien tiene fila en esa semana.
+  const cajaEsta = [], cajaAnt = []; let cajaFaltan = 0;
+  diasSemanaVer().forEach(d => { const t = diaTraidoVer(d); if (t) t.filas.forEach(f => cajaEsta.push(f)); else cajaFaltan++; });
+  S.filas.forEach(f => { if (f.dia === h) cajaEsta.push(f); });
+  if (pasada) diasSemanaAnt().forEach(d => { const t = diaTraidoAnt(d); if (t) t.filas.forEach(f => cajaAnt.push(f)); });
+  const sEsta = N.sueldosDeCaja(cajaEsta), sSuya = pasada ? N.sueldosDeCaja(cajaAnt) : sEsta;
+  orden.forEach(x => { x.adelantos = (sSuya[x.n] || {}).adelantos || 0; x.retirado = pasada ? ((sEsta[x.n] || {}).pagos || 0) : 0; });
+  return { lunes: l, domingo: diaMenos(l, -6), filas: orden.sort((a, b) => b.neto - a.neto || (a.n < b.n ? -1 : 1)), faltan, truncada, cajaFaltan: pasada ? cajaFaltan : 0 };
 }
 // lo que dice de la meta: cuanto le falta para la siguiente y, si ya paso alguna, cual (lo que lleva lo dice la barra)
 function textoMetaVer(neto, metas, pasada) {
@@ -1147,6 +1156,19 @@ function textoMetaVer(neto, metas, pasada) {
 function filaMetas(x, o) {
   const out = [el('div', { class: 'fila' }, [el('b', { text: x.n }), el('span', { class: 'pie', text: x.tickets + (x.tickets === 1 ? ' ticket' : ' tickets') }), el('span', { class: 'm', text: pesos(x.neto) })])];
   const det = [];
+  // (28/12; David 27/12 14:29) lo que saco de la caja con su boton, debajo del total. En la semana en curso, sus adelantos; en una semana
+  // cerrada, ademas el sueldo que ya retiro (el 'Pago de sueldo' de ESTA semana es el de la pasada) y lo que queda. o.verCaja: true (se
+  // ensena en todas las filas: la supervision) o el nombre llano de la unica que lo ve (la elegida en la tablet).
+  const lineasCaja = total => {
+    if (!(o.verCaja === true || (o.verCaja && o.verCaja === x.n))) return;
+    const ad = x.adelantos || 0, re = o.pasada ? (x.retirado || 0) : 0;
+    if (ad > 0) det.push(el('span', { class: 'pie adelantos', text: 'Adelantos de ' + (o.pasada ? 'esa' : 'esta') + ' semana: ' + pesos(ad) }));
+    if (re > 0) det.push(el('span', { class: 'pie retirado', text: 'Sueldo retirado esta semana: ' + pesos(re) + (o.cajaFaltan ? ' (puede faltar algo: hay días de esta semana sin traer)' : '') }));
+    if (o.pasada && (ad > 0 || re > 0)) {
+      const d = Math.round((total - ad - re) * 100) / 100;
+      det.push(el('span', { class: 'pie porcobrar', text: d >= 0 ? 'Por cobrar (aprox.): ' + pesos(d) : 'Retirado de más (aprox.): ' + pesos(-d) }));
+    }
+  };
   if (o.tope) {
     const lleno = el('i'); lleno.style.width = Math.max(0, Math.min(100, 100 * x.neto / o.tope)) + '%';
     det.push(el('div', { class: 'barra2' }, [lleno])); det.push(el('span', { class: 'pie meta', text: textoMetaVer(x.neto, o.metas, o.pasada) }));
@@ -1157,6 +1179,7 @@ function filaMetas(x, o) {
     const cm = N.comisionTickets(x.tks, o.ct);
     det.push(el('span', { class: 'pie plus', text: 'Tickets de ' + pesos(o.ct.desde) + ' o más: ' + cm.n + (cm.n ? ' (' + pesos(cm.venta) + ')' : '') }));
     det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(cm.comision) + (cm.n ? ' (' + o.ct.pct + '\u00a0% de ' + (cm.n === 1 ? 'ese ticket' : 'esos tickets') + ')' : '') }));
+    lineasCaja(cm.comision);      // (28/12) sin salario base: lo que le toca es su comision
     out.push(el('div', { class: 'avance' }, det));
     return out;
   }
@@ -1168,6 +1191,7 @@ function filaMetas(x, o) {
   det.push(el('span', { class: 'pie comision', text: 'Comisión (aprox.): ' + pesos(pg.comision) + ' (' + pg.pct + ' %' + (pg.porColectiva ? ' por la meta colectiva' : pg.porMeta ? ' por meta' :
     pg.topada ? ', con el tope de ' + pesos(pg.tope) + ' por sus horas' + (pg.plus.n ? ' más ' + (pg.plus.n === 1 ? 'su venta plus' : 'sus ' + pg.plus.n + ' ventas plus') : '') : '') + ')' }));
   det.push(el('span', { class: 'pie pagototal', text: 'Total (aprox.): ' + pesos(Math.round((pg.sueldo + pg.comision) * 100) / 100) }));      // (27/12)
+  lineasCaja(pg.sueldo + pg.comision);      // (28/12)
   out.push(el('div', { class: 'avance' + (o.tope && x.neto >= o.tope ? ' hecha' : '') }, det));
   return out;
 }
@@ -1190,7 +1214,7 @@ function pintarMiSemanaPasada(c, o) {
   else {
     const total = Math.round(sp.filas.reduce((a, x) => a + x.neto, 0) * 100) / 100;      // la meta colectiva de ESA semana: lo de todas
     const ll = N.nombreLlano(String(v.nombre)), x = sp.filas.find(f => f.n === ll) || null;
-    if (x) filaMetas(x, { metas: o.metas, tope: o.tope, ct: o.ct, colec: o.colec, colecHecha: N.colectivaHecha(total, o.colec), pasada: true }).forEach(e => hs.push(e));
+    if (x) filaMetas(x, { metas: o.metas, tope: o.tope, ct: o.ct, colec: o.colec, colecHecha: N.colectivaHecha(total, o.colec), pasada: true, verCaja: true, cajaFaltan: sp.cajaFaltan }).forEach(e => hs.push(e));
     else if (!sp.faltan.length) hs.push(el('div', { class: 'pie', id: 'miPasadaNada', text: v.nombre + (o.ct ? ' no tiene ventas' : ' no tiene ventas ni turnos') + ' en la semana pasada.' }));
     if (sp.faltan.length) hs.push(el('div', { class: 'pie', id: 'miPasadaFalta', text: (S.semanaAnt && S.semanaAnt.trayendo ? 'Trayendo ' : !enRed() ? 'Sin red: falta traer ' : 'Falta traer ') + sp.faltan.length + (sp.faltan.length === 1 ? ' día' : ' días') + ' de la semana pasada' + (x ? ': lo de arriba es solo una parte.' : '.') }));
     if (sp.truncada) hs.push(el('div', { class: 'pie', text: 'Algún día de la semana pasada tiene más de 400 filas: puede faltar algo.' }));
@@ -1221,7 +1245,7 @@ function pintarMetas() {
       el('span', { class: 'pie meta', id: 'metaColectivaTxt', text: colecHecha ? 'Meta colectiva alcanzada: ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)'
         : (pas ? 'Faltaron ' : 'Faltan ') + pesos(colec.meta - totalTienda) + ' para la meta colectiva de ' + pesos(colec.meta) + ' (todas\u00a0al\u00a0' + colec.pct + '\u00a0%)' })]));
   }
-  const o = { metas, tope, ct, colec, colecHecha, pasada: pas };
+  const o = { metas, tope, ct, colec, colecHecha, pasada: pas, verCaja: SOLO_VER ? true : (S.vendedora ? N.nombreLlano(String(S.vendedora.nombre)) : ''), cajaFaltan: sv.cajaFaltan };
   sv.filas.forEach(x => { filaMetas(x, o).forEach(e => hs.push(e)); });
   if (!sv.filas.length) hs.push(el('div', { class: 'pie', text: pas ? (ct ? 'Sin ventas en la semana pasada.' : 'Sin ventas ni turnos en la semana pasada.') : ct ? 'Sin ventas esta semana.' : 'Sin ventas ni turnos esta semana.' }));
   const trayendoEsa = pas ? !!(S.semanaAnt && S.semanaAnt.trayendo) : !!(S.semana && S.semana.trayendo);
@@ -1237,6 +1261,8 @@ function pintarMetas() {
   c.appendChild(el('div', { class: 'pie nota', id: 'metasNota', text: ct ? 'La comisión de aquí es aproximada: lo que se paga lo calcula la nómina.' :
     sv.filas.some(x => x.nomina > 0) ? 'Las horas de los días que la nómina ya tiene son las que paga (con los ajustes de gerencia); las demás, las marcadas en la tablet, sin las pausas. El salario base y la comisión de aquí son aproximados: lo que se paga lo calcula la nómina.' :
     'Las horas son las marcadas en la tablet, sin las pausas. El salario base y la comisión de aquí son aproximados: lo que se paga lo calcula la nómina (por medias horas y con los ajustes de gerencia).' }));
+  // (28/12) de donde salen los adelantos y lo retirado, si alguno se ve
+  if (c.querySelector('.pie.adelantos, .pie.retirado')) c.appendChild(el('div', { class: 'pie nota', id: 'metasCajaNota', text: 'Adelantos y sueldo retirado: lo anotado en la caja con su botón (Salida de efectivo). Lo pagado por transferencia no sale aquí.' }));
 }
 // «Actualizar» de Metas: en la supervision, la puesta al dia de siempre; en la tienda, lo de hoy de la otra tablet (si la hay) y los dias anteriores otra vez
 async function actualizarMetas() {
