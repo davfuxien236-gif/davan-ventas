@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#2a5a4c">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Catálogo Davan</title>
+<style>
+/* Disposicion: una pantalla de tablet como la web de venta. Cabecera verde fija con los dos selectores,
+   fila de categorias, rejilla de fotos por modelo y una hoja de detalle con sus codigos y existencias.
+   Pagina suelta de consulta (enlace aparte en la tablet): sin las pestanas de la web de venta; lleva a la vista
+   de cuando son las existencias (d[0].al) y, si hace falta, un aviso (d[0].aviso). */
+:root {
+  --fondo:#f1f4f2; --tarjeta:#ffffff; --tinta:#1c2622; --suave:#586861; --linea:#d3dcd7;
+  --cab:#2a5a4c; --sobre-cab:#ffffff; --cab-campo:#23493e; --verde:#2a5a4c; --sobre-verde:#ffffff; --verde2:#dfece6; --foco:#8fc2ae;
+  --ambar:#7d5200; --ambar2:#fdf1d3; --ambar-b:#e2c67c; --hueco:#e3e9e6; --hueco-tinta:#8a9a93; --velo:rgba(20,28,25,.55);
+  --letra:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --fondo:#101614; --tarjeta:#18211e; --tinta:#e4ece8; --suave:#9db0a8; --linea:#2b3a34;
+    --cab:#1d4439; --sobre-cab:#f2f7f5; --cab-campo:#16352c; --verde:#3b8b74; --sobre-verde:#ffffff; --verde2:#1e3a31; --foco:#4fa98e;
+    --ambar:#efc462; --ambar2:#372c10; --ambar-b:#6b5620; --hueco:#1f2a26; --hueco-tinta:#6f827a; --velo:rgba(0,0,0,.66);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --fondo:#101614; --tarjeta:#18211e; --tinta:#e4ece8; --suave:#9db0a8; --linea:#2b3a34;
+  --cab:#1d4439; --sobre-cab:#f2f7f5; --cab-campo:#16352c; --verde:#3b8b74; --sobre-verde:#ffffff; --verde2:#1e3a31; --foco:#4fa98e;
+  --ambar:#efc462; --ambar2:#372c10; --ambar-b:#6b5620; --hueco:#1f2a26; --hueco-tinta:#6f827a; --velo:rgba(0,0,0,.66);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { background: var(--fondo); color: var(--tinta); font: 16px/1.35 var(--letra); -webkit-text-size-adjust: 100%; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--cab); }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+.g { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* cabecera */
+.cab { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; background: var(--cab); color: var(--sobre-cab); }
+.cab-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-block: 10px; max-width: 1280px; margin: 0 auto; }
+.tit { display: flex; align-items: baseline; gap: 10px; margin-right: auto; min-width: 0; }
+.tit h1 { margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: .01em; }
+.tit span { font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
+.campos { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; flex: 1 1 300px; max-width: 520px; }
+.campo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 140px; }
+.campo span { font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; opacity: .78; }
+.campo select { min-height: 40px; width: 100%; max-width: 100%; padding: 6px 30px 6px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.28); background: var(--cab-campo); color: var(--sobre-cab); }
+
+/* categorias */
+.fams { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 14px 0; max-width: 1280px; margin: 0 auto; }
+.fam { min-height: 40px; padding: 7px 14px; border-radius: 9px; border: 1px solid transparent; background: transparent; cursor: pointer; font-weight: 600; color: var(--suave); }
+.fam[aria-pressed="true"] { background: var(--verde2); border-color: var(--foco); color: var(--tinta); }
+.cats { display: flex; flex-wrap: wrap; gap: 8px; padding-block: 10px 4px; max-width: 1280px; margin: 0 auto; }
+.cat { min-height: 40px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--linea); background: var(--tarjeta); cursor: pointer; }
+.cat b { font-weight: 600; }
+.cat i { font-style: normal; color: var(--suave); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.cat[aria-pressed="true"] { background: var(--verde); border-color: var(--verde); color: var(--sobre-verde); }
+.cat[aria-pressed="true"] i { color: inherit; opacity: .8; }
+
+/* barra y rejilla */
+main { max-width: 1280px; margin: 0 auto; padding-block: 8px calc(env(safe-area-inset-bottom, 0px) + 28px); }
+.barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding-block: 8px 6px; }
+.barra p { margin: 0; color: var(--suave); font-size: .92rem; }
+.sello { margin: 0 0 12px; color: var(--tinta); font-size: .9rem; font-weight: 600; }
+.aviso { margin: 0 0 14px; padding: 9px 12px; border-radius: 10px; background: var(--ambar2); color: var(--ambar); border: 1px solid var(--ambar-b); font-size: .9rem; max-width: 80ch; }
+.chk { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.chk input { width: 20px; height: 20px; accent-color: var(--verde); }
+.rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+@media (min-width: 700px) { .rejilla { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; } }
+.mod { display: flex; flex-direction: column; min-width: 0; padding: 0; text-align: left; border: 1px solid var(--linea); border-radius: 12px; background: var(--tarjeta); overflow: hidden; cursor: pointer; }
+.mod:hover { border-color: var(--foco); }
+.foto { position: relative; aspect-ratio: 3 / 4; max-width: 100%; background: var(--hueco); }
+.foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; }
+.sinfoto { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--hueco-tinta); font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; }
+.sinfoto svg { width: 44%; max-width: 86px; height: auto; }
+.agot { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; background: var(--ambar2); color: var(--ambar); border: 1px solid var(--ambar-b); font-size: .72rem; font-weight: 600; }
+.mod.sin .foto img { opacity: .55; }
+.pie { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px 11px; min-width: 0; }
+.pie .n { font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.pie .l { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; color: var(--suave); font-size: .86rem; font-variant-numeric: tabular-nums; }
+.pie .p { color: var(--tinta); font-weight: 600; }
+.vacio { grid-column: 1 / -1; padding: 28px 12px; text-align: center; color: var(--suave); border: 1px dashed var(--linea); border-radius: 12px; }
+.nota { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--linea); color: var(--suave); font-size: .86rem; max-width: 70ch; }
+
+/* hoja de detalle */
+.velo { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--velo);
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(12px, env(safe-area-inset-left, 0px)); }
+.hoja { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; width: 100%; max-width: 1040px; max-height: 100%; overflow: auto; background: var(--tarjeta); border-radius: 16px; border: 1px solid var(--linea); }
+@media (min-width: 960px) { .hoja { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); } }
+.hoja .grande { position: relative; background: var(--hueco); min-height: 220px; }
+.hoja .grande img { display: block; width: 100%; max-width: 100%; height: 100%; max-height: 46vh; object-fit: contain; }
+@media (min-width: 960px) { .hoja .grande img { max-height: 84vh; } }
+.hoja .grande .sinfoto { position: static; padding: 40px 0; }
+.hoja .cuerpo { min-width: 0; padding: 18px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.hoja h2 { margin: 0 44px 0 0; font-size: 1.3rem; line-height: 1.2; text-wrap: balance; }
+.x { position: absolute; top: 8px; right: 8px; z-index: 2; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--linea); background: var(--tarjeta); font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.ficha { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: .95rem; }
+.ficha dt { color: var(--suave); }
+.ficha dd { margin: 0; overflow-wrap: anywhere; }
+.tabla { overflow-x: auto; border: 1px solid var(--linea); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--linea); vertical-align: top; }
+td.art { white-space: normal; min-width: 9.5em; }
+td.art small { display: block; color: var(--suave); font-size: .8rem; }
+tr:last-child td { border-bottom: 0; }
+thead th { background: var(--verde2); font-weight: 600; font-size: .74rem; line-height: 1.15; vertical-align: bottom; }
+th.num, td.num { text-align: right; }
+td.cod { font-weight: 600; }
+td.cero { color: var(--hueco-tinta); }
+td.hay { font-weight: 700; }
+th.mia, td.mia { background: var(--verde2); }
+.reg { display: inline-block; white-space: nowrap; margin-left: 6px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--linea); color: var(--suave); font-size: .7rem; font-weight: 500; }
+.leyenda { margin: 0; color: var(--suave); font-size: .82rem; }
+@media (prefers-reduced-motion: no-preference) { .mod { transition: border-color .12s; } }
+
+/* fotos tomadas aqui, en el catalogo: los botones solo los ve quien entra con su cuenta y puede editar */
+.nueva { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; background: var(--verde); color: var(--sobre-verde); font-size: .72rem; font-weight: 600; }
+.pend { margin: 0 0 14px; padding: 9px 12px; border-radius: 10px; background: var(--verde2); border: 1px solid var(--foco); font-size: .9rem; max-width: 80ch; }
+.edita { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px dashed var(--foco); border-radius: 12px; background: var(--verde2); }
+.edita p { margin: 0; font-size: .92rem; }
+.edita .bots { display: flex; flex-wrap: wrap; gap: 8px; }
+.bot { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--linea); background: var(--tarjeta); color: var(--tinta); font-weight: 600; cursor: pointer; text-align: center; }
+.bot.pri { background: var(--verde); border-color: var(--verde); color: var(--sobre-verde); }
+.bot:disabled { opacity: .55; cursor: default; }
+.oculto { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
+.previa { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.previa img { display: block; max-width: 100%; max-height: 46vh; object-fit: contain; border-radius: 10px; background: var(--hueco); }
+.edita .est { color: var(--suave); font-size: .86rem; }
+.edita .est.mal { color: var(--ambar); font-weight: 600; }
+</style>
+
+</head>
+<body>
+<header class="cab">
+  <div class="cab-in g">
+    <div class="tit"><h1>Catálogo</h1><span>Davan</span></div>
+    <div class="campos">
+      <label class="campo"><span>Categoría</span><select id="selCat"></select></label>
+      <label class="campo"><span>Existencias de</span><select id="selTienda"></select></label>
+    </div>
+  </div>
+</header>
+
+<div class="g"><div class="fams" id="fams"></div><div class="cats" id="cats"></div></div>
+
+<main class="g">
+  <div class="barra">
+    <p id="cuenta">Cargando el catálogo…</p>
+    <label class="chk"><input type="checkbox" id="soloHay"> Solo con existencia</label>
+  </div>
+  <p class="sello" id="sello"></p>
+  <p class="aviso" id="aviso" hidden></p>
+  <p class="pend" id="pend" hidden></p>
+  <div class="rejilla" id="rejilla"></div>
+  <p class="nota" id="nota"></p>
+</main>
+
+<div class="velo" id="velo" hidden>
+  <div class="hoja" id="hoja" role="dialog" aria-modal="true" aria-labelledby="hTit">
+    <button type="button" class="x" id="cerrar" aria-label="Cerrar">&times;</button>
+    <div class="grande" id="hGrande"></div>
+    <div class="cuerpo">
+      <h2 id="hTit"></h2>
+      <div class="edita" id="hEdita" hidden>
+        <p id="edTxt"></p>
+        <div class="bots" id="edBots">
+          <label class="bot pri" for="edCam" id="edTomar" tabindex="0">Tomar foto</label>
+          <label class="bot" for="edGal" id="edElegir" tabindex="0">Elegir de la galería</label>
+          <button type="button" class="bot" id="edQuitar" hidden>Quitar la foto tomada aquí</button>
+        </div>
+        <div class="previa" id="edPrevia" hidden>
+          <img id="edImg" alt="La foto que se va a guardar">
+          <div class="bots">
+            <button type="button" class="bot pri" id="edGuardar">Guardar esta foto</button>
+            <button type="button" class="bot" id="edCancelar">Cancelar</button>
+          </div>
+        </div>
+        <p class="est" id="edEstado" role="status" aria-live="polite"></p>
+        <input class="oculto" type="file" id="edCam" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+        <input class="oculto" type="file" id="edGal" accept="image/*" tabindex="-1" aria-hidden="true">
+      </div>
+      <dl class="ficha" id="hFicha"></dl>
+      <div class="tabla"><table id="hTabla"></table></div>
+      <p class="leyenda" id="hLey"></p>
+      <button type="button" class="bot" id="edProbar" hidden>Poner o cambiar la foto</button>
+    </div>
+  </div>
+</div>
+
+<script>
+var CATS = [], MODELOS = [], NOTA = '', FAMS = [], AL = '', AVISO = '';
+function arrancar() {
+  'use strict';
+  // Las nueve columnas de existencias de la MATRIZ, en su orden (M a U).
+  var UB = ['Rinc.<br>tienda', 'Rinc.<br>bodega', 'Boutique', 'Zipo.<br>tienda', 'Zipo.<br>bodega', 'Bod.<br>Costa', 'Roma N.<br>tienda', 'Roma N.<br>bodega', 'Tránsito'];
+  var TIENDAS = [
+    { id: 'todas', n: 'todas las tiendas', corto: 'Todas', cols: [0, 1, 2, 3, 4, 5, 6, 7] },
+    { id: 'rin', n: 'Rinconcito', cols: [0, 1] },
+    { id: 'bou', n: 'Boutique', cols: [2] },
+    { id: 'zip', n: 'Zipolite', cols: [3, 4] },
+    { id: 'rom', n: 'Roma Norte', cols: [6, 7] }
+  ];
+  var PERCHA = '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 17v-3a5 5 0 1 0-5-5"/><path d="M32 17 6 36a3 3 0 0 0 2 5h48a3 3 0 0 0 2-5L32 17z"/></svg>';
+  var $ = function (id) { return document.getElementById(id); };
+  var est = { cat: CATS[0], tienda: 'todas', soloHay: false };
+  try {
+    var g = JSON.parse(localStorage.getItem('catalogo-davan') || 'null');
+    if (g && CATS.indexOf(g.cat) >= 0) est.cat = g.cat;
+    if (g && TIENDAS.some(function (t) { return t.id === g.tienda; })) est.tienda = g.tienda;
+  } catch (e) {}
+  function guardar() { try { localStorage.setItem('catalogo-davan', JSON.stringify({ cat: est.cat, tienda: est.tienda })); } catch (e) {} }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function tienda() { return TIENDAS.filter(function (t) { return t.id === est.tienda; })[0]; }
+  function famDe(c) { for (var i = 0; i < FAMS.length; i++) { if (FAMS[i].cats.indexOf(c) >= 0) return FAMS[i]; } return FAMS[0]; }
+  function nomCat(c) { return c.replace(/_/g, ' '); }
+  function nomCorto(c) { var f = famDe(c); return (f.pref && c.indexOf(f.pref) === 0 ? c.slice(f.pref.length) : c).replace(/_/g, ' '); }
+  var CUENTA = {}; MODELOS.forEach(function (m) { CUENTA[m.c] = (CUENTA[m.c] || 0) + 1; });
+  function piezasDe(art, cols) { var s = 0; cols.forEach(function (i) { s += art.e[i] || 0; }); return s; }
+  function piezasModelo(m, cols) { var s = 0; m.a.forEach(function (a) { s += piezasDe(a, cols); }); return s; }
+  function dinero(n) { return '$' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function precioModelo(m) {
+    var ps = m.a.map(function (a) { return a.p; }).filter(function (p) { return p > 0; });
+    if (!ps.length) return 'Sin precio';
+    var mn = Math.min.apply(null, ps), mx = Math.max.apply(null, ps);
+    return mn === mx ? dinero(mn) : 'desde ' + dinero(mn);
+  }
+  function deCat(c) { return MODELOS.filter(function (m) { return m.c === c; }); }
+
+  // ------------------------------------------------------------------ (22/12) FOTOS TOMADAS AQUI, EN EL CATALOGO
+  // Quien entra con su cuenta de Claude y puede editar este catalogo (el dueno o un editor invitado) toma o elige una foto para un
+  // modelo. Se guarda en la base del catalogo (db 'fotos/<clave>': { k, c0, cods, n, c, img, t }) y la ve al momento quien entra con
+  // cuenta. Quien abre el enlace sin cuenta (las tablets de tienda) no lee esa base: ve la foto cuando se pasa a los archivos del
+  // catalogo (m.fc = la foto del archivo es una tomada aqui; m.fm / m.gm = la del master que quedo debajo). Sin visor, nada de esto.
+  var PUEDE = false, DB = null, abierto = -1, previa = '', ocupado = false, quitarMs = 0, nDocs = 0, SIN_PERMISO_LEIDO = false;
+  var PORCOD = {}; MODELOS.forEach(function (m, i) { m.a.forEach(function (a) { if (a.c && !(a.c in PORCOD)) PORCOD[a.c] = i; }); });
+  var IMG_BUENA = /^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/, IMG_TOPE = 180000, CLAVE_BUENA = /^(?!\.\.?$)[A-Za-z0-9_\-.~:@+]{1,200}$/;
+  function claveDe(m) { return String((m.a[0] && m.a[0].c) || m.n).replace(/[^A-Za-z0-9_\-.~:@+]/g, '_').replace(/^\.+/, '_').slice(0, 150) || 'x'; }
+  function fotoDe(m) {      // { src, grande, aqui: tomada en el catalogo, espera: todavia no esta en los archivos } o null
+    var d = m._d;
+    if (d && d.img) return { src: d.img, grande: d.img, aqui: true, espera: true };
+    if (d && d.quitar && m.fc) return m.fm ? { src: 'f/' + m.fm + '.jpg', grande: (m.gm ? 'g/' : 'f/') + m.fm + '.jpg', aqui: false, espera: true } : null;
+    if (m.f) return { src: 'f/' + m.f + '.jpg', grande: (m.g ? 'g/' : 'f/') + m.f + '.jpg', aqui: !!m.fc, espera: false };
+    return null;
+  }
+  // lo que llega de la base lo escribieron otras personas: solo se toma lo que tiene la forma esperada
+  function aplicarFotos(docs) {
+    MODELOS.forEach(function (m) { m._d = null; });
+    nDocs = 0;
+    docs.forEach(function (par) {
+      var d = par && par.d, id = par && par.id;
+      if (!d || typeof d !== 'object' || typeof id !== 'string' || !CLAVE_BUENA.test(id)) return;
+      var img = typeof d.img === 'string' && d.img.length <= IMG_TOPE + 2000 && IMG_BUENA.test(d.img) ? d.img : '';
+      var quitar = d.quitar === true;
+      if (!img && !quitar) return;
+      var cods = Array.isArray(d.cods) ? d.cods.filter(function (c) { return typeof c === 'string'; }) : [];
+      var i = typeof d.c0 === 'string' && d.c0 in PORCOD ? PORCOD[d.c0] : -1;
+      for (var j = 0; i < 0 && j < cods.length; j++) { if (cods[j] in PORCOD) i = PORCOD[cods[j]]; }
+      if (i < 0) return;
+      var t = typeof d.t === 'string' ? d.t : '', m = MODELOS[i];
+      if (m._d && m._d.t >= t) return;
+      if (!m._d) nDocs++;
+      m._d = { k: id, img: img, quitar: quitar && !img, t: t };
+    });
+  }
+  function fotoHtml(m, ft) {
+    return (ft ? '<img loading="lazy" decoding="async" alt="" src="' + esc(ft.src) + '">' : '<span class="sinfoto">' + PERCHA + '<span>' + (PUEDE ? 'Sin foto · tocar para ponerla' : 'Sin foto') + '</span></span>') +
+      (ft && ft.espera && ft.aqui && PUEDE ? '<span class="nueva">Nueva</span>' : '');
+  }
+
+  function pintarSelectores() {
+    $('selCat').innerHTML = FAMS.map(function (f) {
+      return '<optgroup label="' + esc(f.n) + '">' + f.cats.map(function (c) { return '<option value="' + esc(c) + '">' + esc(nomCorto(c)) + ' (' + (CUENTA[c] || 0) + ')</option>'; }).join('') + '</optgroup>';
+    }).join('');
+    $('selTienda').innerHTML = TIENDAS.map(function (t) { return '<option value="' + t.id + '">' + esc(t.corto || t.n) + '</option>'; }).join('');
+    $('fams').innerHTML = FAMS.map(function (f, i) { return '<button type="button" class="fam" data-f="' + i + '" aria-pressed="false">' + esc(f.n) + '</button>'; }).join('');
+  }
+  function pintar() {
+    var t = tienda(), todos = deCat(est.cat), con = 0;
+    $('selCat').value = est.cat; $('selTienda').value = est.tienda; $('soloHay').checked = est.soloHay;
+    var fam = famDe(est.cat);
+    Array.prototype.forEach.call(document.querySelectorAll('.fam'), function (b) { b.setAttribute('aria-pressed', FAMS[Number(b.getAttribute('data-f'))] === fam ? 'true' : 'false'); });
+    $('cats').innerHTML = fam.cats.map(function (c) {
+      return '<button type="button" class="cat" data-c="' + esc(c) + '" aria-pressed="' + (c === est.cat ? 'true' : 'false') + '"><b>' + esc(nomCorto(c)) + '</b><i>' + (CUENTA[c] || 0) + '</i></button>';
+    }).join('');
+    var html = '', n = 0, piezas = 0;
+    todos.forEach(function (m) {
+      var pz = piezasModelo(m, t.cols);
+      var ft = fotoDe(m);
+      if (ft) con++;
+      if (est.soloHay && pz <= 0) return;
+      n++; piezas += pz;
+      html += '<button type="button" class="mod' + (pz > 0 ? '' : ' sin') + '" data-i="' + MODELOS.indexOf(m) + '">' +
+        '<span class="foto">' + fotoHtml(m, ft) +
+        (pz > 0 ? '' : '<span class="agot">Sin existencia' + (t.id === 'todas' ? '' : ' aquí') + '</span>') + '</span>' +
+        '<span class="pie"><span class="n">' + esc(m.n) + '</span>' +
+        '<span class="l"><span class="p">' + precioModelo(m) + '</span><span>' + pz + (pz === 1 ? ' pza' : ' pzas') + '</span></span>' +
+        '<span class="l"><span>' + m.a.length + (m.a.length === 1 ? ' código' : ' códigos') + '</span>' + (m.a.every(function (a) { return a.r === 'NUEVO'; }) ? '<span>solo en el máster</span>' : '') + '</span></span></button>';
+    });
+    $('rejilla').innerHTML = html || '<p class="vacio">Ningún modelo de esta categoría tiene existencia en ' + esc(t.n) + '.</p>';
+    $('cuenta').textContent = n + (n === 1 ? ' modelo' : ' modelos') + ' · ' + piezas + ' piezas en ' + t.n + ' · ' + con + ' de ' + todos.length + ' con foto';
+    var p = $('pend');
+    if (PUEDE && nDocs) { p.textContent = nDocs + (nDocs === 1 ? ' foto cambiada aquí' : ' fotos cambiadas aquí') + ': ya se ' + (nDocs === 1 ? 've' : 'ven') + ' al entrar con cuenta. En las tablets de tienda saldrán cuando se pasen al catálogo.'; p.hidden = false; }
+    else p.hidden = true;
+  }
+
+  var antes = null;
+  function abrir(i) {
+    var m = MODELOS[i], t = tienda();
+    $('hTit').textContent = m.n;
+    abierto = i; previa = ''; quitarMs = 0; decir('');
+    pintarFotoHoja();
+    var mats = [], tot = piezasModelo(m, [0, 1, 2, 3, 4, 5, 6, 7]);
+    m.a.forEach(function (a) { if (a.m && mats.indexOf(a.m) < 0) mats.push(a.m); });
+    $('hFicha').innerHTML = '<dt>Categoría</dt><dd>' + esc(nomCat(m.c)) + '</dd>' +
+      '<dt>Material</dt><dd>' + (mats.length ? esc(mats.join(' · ')) : 'Sin dato') + '</dd>' +
+      '<dt>Precio</dt><dd>' + precioModelo(m) + '</dd>' +
+      '<dt>Existencia</dt><dd>' + tot + ' piezas entre todas las tiendas</dd>';
+    // columnas: las ubicaciones de siempre y, solo si este modelo tiene algo ahi, Bod. Costa y Transito
+    var cols = [0, 1, 2, 3, 4, 6, 7];
+    [5, 8].forEach(function (c) { if (m.a.some(function (a) { return (a.e[c] || 0) > 0; })) cols.push(c); });
+    if (!m.a.some(function (a) { return (a.e[7] || 0) > 0; })) cols = cols.filter(function (c) { return c !== 7; });
+    cols.sort(function (a, b) { return a - b; });
+    var precios = {}; m.a.forEach(function (a) { precios[a.p] = 1; });
+    var conPrecio = Object.keys(precios).length > 1;
+    var h = '<thead><tr><th>Código</th><th>Artículo</th>' + (conPrecio ? '<th class="num">Precio</th>' : '') +
+      cols.map(function (c) { return '<th class="num' + (t.cols.indexOf(c) >= 0 && t.id !== 'todas' ? ' mia' : '') + '">' + (c === 6 && cols.indexOf(7) < 0 ? 'Roma<br>Norte' : UB[c]) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    m.a.forEach(function (a) {
+      var det = [a.t ? 'talla ' + a.t : '', a.k ? 'color ' + a.k : ''].filter(Boolean).join(' · ');
+      h += '<tr><td class="cod">' + esc(a.c) + '</td><td class="art">' + esc(a.n) + (a.r === 'AMBAS' ? '' : a.r === 'NUEVO' ? '<span class="reg">solo en el máster</span>' : '<span class="reg">solo ' + (a.r === 'CDMX' ? 'CDMX' : 'Costa') + '</span>') + (det ? '<small>' + esc(det) + '</small>' : '') + '</td>' +
+        (conPrecio ? '<td class="num">' + (a.p > 0 ? dinero(a.p) : '') + '</td>' : '') +
+        cols.map(function (c) { var v = a.e[c] || 0; return '<td class="num ' + (v > 0 ? 'hay' : 'cero') + (t.cols.indexOf(c) >= 0 && t.id !== 'todas' ? ' mia' : '') + '">' + (v > 0 ? v : '·') + '</td>'; }).join('') + '</tr>';
+    });
+    $('hTabla').innerHTML = h + '</tbody>';
+    $('hLey').textContent = 'Solo lectura. Existencias de la MATRIZ' + (AL ? ' al ' + AL : '') + '; aquí no se cambia nada.';
+    antes = document.activeElement;
+    $('velo').hidden = false;
+    $('hoja').scrollTop = 0;
+    $('cerrar').focus();
+  }
+  function cerrar() { if ($('velo').hidden) return; $('velo').hidden = true; abierto = -1; previa = ''; if (antes && antes.focus) antes.focus(); }
+
+  // la foto y los botones de la hoja abierta
+  function pintarFotoHoja() {
+    if (abierto < 0) return;
+    var m = MODELOS[abierto], ft = fotoDe(m);
+    $('hGrande').innerHTML = ft ? '<img alt="Foto de ' + esc(m.n) + '" src="' + esc(ft.grande) + '">' : '<span class="sinfoto">' + PERCHA + '<span>Sin foto</span></span>';
+    var caja = $('hEdita');
+    // si el visor no dijo si esta persona puede editar (pero si le dio la base), se le deja probar: la base rechaza a quien no puede
+    $('edProbar').hidden = !(DB && !PUEDE && SIN_PERMISO_LEIDO);
+    if (!PUEDE || !DB) { caja.hidden = true; return; }
+    caja.hidden = false;
+    $('edTxt').textContent = previa ? 'Así quedaría la foto de este modelo. Si está bien, guárdala.'
+      : !ft ? 'Este modelo no tiene foto. Tómala o elígela aquí.'
+      : ft.aqui ? 'Esta foto se puso aquí, en el catálogo. Puedes cambiarla o quitarla.' : 'Esta foto viene del máster. Puedes poner otra aquí.';
+    $('edBots').hidden = !!previa; $('edPrevia').hidden = !previa;
+    if (previa) $('edImg').src = previa; else $('edImg').removeAttribute('src');
+    $('edTomar').textContent = ft ? 'Tomar otra foto' : 'Tomar foto';
+    $('edQuitar').hidden = !(ft && ft.aqui);
+    $('edQuitar').textContent = quitarMs ? 'Tocar otra vez para quitarla' : 'Quitar la foto tomada aquí';
+    $('edGuardar').disabled = ocupado; $('edCancelar').disabled = ocupado; $('edQuitar').disabled = ocupado;
+  }
+  function decir(texto, mal) { var e = $('edEstado'); e.textContent = texto || ''; e.className = 'est' + (mal ? ' mal' : ''); }
+  function porque(e) {
+    var c = e && e.code;
+    if (c === 'quota_exceeded') return 'No cabe otra foto: hay muchas esperando pasar al catálogo. Avisa a David.';
+    if (c === 'not_granted' || c === 'revoked' || c === 'capability_disabled') return 'Con esta sesión no se puede guardar aquí. Entra con tu cuenta y vuelve a abrir el catálogo.';
+    if (c === 'invalid_argument') return 'La foto no se pudo guardar así (demasiado grande). Prueba con otra.';
+    return 'No se pudo guardar' + (c ? ' (' + c + ')' : '') + '. Inténtalo otra vez.';
+  }
+  function repintar() { pintar(); pintarFotoHoja(); }
+  // una foto del telefono, reducida a un JPEG que cabe en un documento de la base
+  function leerImagen(file) {
+    function porImg() {
+      return new Promise(function (ok, mal) {
+        var u = URL.createObjectURL(file), im = new Image();
+        im.onload = function () { URL.revokeObjectURL(u); ok(im); };
+        im.onerror = function () { URL.revokeObjectURL(u); mal(new Error('imagen')); };
+        im.src = u;
+      });
+    }
+    if (window.createImageBitmap) return createImageBitmap(file, { imageOrientation: 'from-image' }).catch(porImg);
+    return porImg();
+  }
+  function reducir(file) {
+    return leerImagen(file).then(function (im) {
+      var w = im.width || im.naturalWidth, h = im.height || im.naturalHeight;
+      if (!w || !h) throw new Error('imagen');
+      var lados = [720, 600, 480], calidades = [0.8, 0.7, 0.6, 0.5];
+      for (var a = 0; a < lados.length; a++) {
+        var k = Math.min(1, lados[a] / Math.max(w, h)), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+        var cx = cv.getContext('2d');
+        cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, cv.width, cv.height);
+        cx.drawImage(im, 0, 0, cv.width, cv.height);
+        for (var b = 0; b < calidades.length; b++) {
+          var uri = cv.toDataURL('image/jpeg', calidades[b]);
+          if (uri.length <= IMG_TOPE && IMG_BUENA.test(uri)) return uri;
+        }
+      }
+      throw new Error('grande');
+    });
+  }
+  function alElegir(ev) {
+    var f = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!f || abierto < 0 || !PUEDE || ocupado) return;
+    var de = abierto;
+    decir('Preparando la foto…');
+    reducir(f).then(function (uri) { if (abierto !== de) return; previa = uri; quitarMs = 0; decir(''); pintarFotoHoja(); },
+      function () { if (abierto === de) decir('No pude leer esa imagen. Prueba con otra.', true); });
+  }
+  function cuerpoDe(m, k) { return { k: k, c0: (m.a[0] && m.a[0].c) || '', cods: m.a.map(function (a) { return a.c; }).filter(Boolean).slice(0, 150), n: m.n, c: m.c, t: new Date().toISOString(), v: 1 }; }
+  function guardarFoto() {
+    if (ocupado || !previa || abierto < 0 || !DB || !PUEDE) return;
+    var m = MODELOS[abierto], k = (m._d && m._d.k) || claveDe(m), cuerpo = cuerpoDe(m, k), de = abierto;
+    cuerpo.img = previa;
+    ocupado = true; decir('Guardando…'); pintarFotoHoja();
+    DB.doc('fotos/' + k).set(cuerpo).then(function () {
+      ocupado = false;
+      if (!m._d) nDocs++;
+      m._d = { k: k, img: cuerpo.img, quitar: false, t: cuerpo.t };
+      if (abierto === de) { previa = ''; decir('Foto guardada. Ya la ve quien entra con su cuenta; en las tablets de tienda saldrá cuando se pasen las fotos al catálogo.'); }
+      repintar();
+    }, function (e) { ocupado = false; if (abierto === de) decir(porque(e), true); pintarFotoHoja(); });
+  }
+  function quitarFoto() {
+    if (ocupado || abierto < 0 || !DB || !PUEDE) return;
+    var ahora = Date.now();
+    if (!quitarMs || ahora - quitarMs > 6000) { quitarMs = ahora; pintarFotoHoja(); setTimeout(function () { if (quitarMs === ahora) { quitarMs = 0; pintarFotoHoja(); } }, 6000); return; }
+    quitarMs = 0;
+    var m = MODELOS[abierto], k = (m._d && m._d.k) || claveDe(m), de = abierto, ref = DB.doc('fotos/' + k), cuerpo = cuerpoDe(m, k), paso;
+    ocupado = true; decir('Quitando…'); pintarFotoHoja();
+    // si la foto ya esta en los archivos del catalogo se deja dicho que hay que quitarla de ahi; si solo estaba en la base, se borra
+    if (m.fc) { cuerpo.quitar = true; paso = ref.set(cuerpo); } else paso = ref.delete();
+    paso.then(function () {
+      ocupado = false;
+      if (m.fc) { if (!m._d) nDocs++; m._d = { k: k, img: '', quitar: true, t: cuerpo.t }; } else { if (m._d) nDocs--; m._d = null; }
+      if (abierto === de) decir(m.fc ? 'Quitada. En las tablets de tienda dejará de salir cuando se pasen las fotos al catálogo.' : 'Quitada.');
+      repintar();
+    }, function (e) { ocupado = false; if (abierto === de) decir(porque(e), true); pintarFotoHoja(); });
+  }
+
+  $('fams').addEventListener('click', function (ev) { var b = ev.target.closest('.fam'); if (!b) return; est.cat = FAMS[Number(b.getAttribute('data-f'))].cats[0]; guardar(); pintar(); });
+  $('cats').addEventListener('click', function (ev) { var b = ev.target.closest('.cat'); if (!b) return; est.cat = b.getAttribute('data-c'); guardar(); pintar(); });
+  $('selCat').addEventListener('change', function () { est.cat = this.value; guardar(); pintar(); });
+  $('selTienda').addEventListener('change', function () { est.tienda = this.value; guardar(); pintar(); });
+  $('soloHay').addEventListener('change', function () { est.soloHay = this.checked; pintar(); });
+  $('rejilla').addEventListener('click', function (ev) { var b = ev.target.closest('.mod'); if (b) abrir(Number(b.getAttribute('data-i'))); });
+  $('cerrar').addEventListener('click', cerrar);
+  $('velo').addEventListener('click', function (ev) { if (ev.target === this) cerrar(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') cerrar(); });
+  $('edCam').addEventListener('change', alElegir);
+  $('edGal').addEventListener('change', alElegir);
+  $('edGuardar').addEventListener('click', guardarFoto);
+  $('edCancelar').addEventListener('click', function () { if (ocupado) return; previa = ''; decir(''); pintarFotoHoja(); });
+  $('edQuitar').addEventListener('click', quitarFoto);
+  $('edProbar').addEventListener('click', function () { PUEDE = true; repintar(); });
+  ['edTomar', 'edElegir'].forEach(function (id) {      // las etiquetas hacen de boton: tambien con el teclado
+    $(id).addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $(this.getAttribute('for')).click(); } });
+  });
+
+  $('nota').textContent = NOTA;
+  $('sello').textContent = AL ? 'Existencias de la MATRIZ al ' + AL + '.' : '';
+  if (AVISO) { $('aviso').textContent = AVISO; $('aviso').hidden = false; }
+  pintarSelectores();
+  pintar();
+
+  // la base y el permiso llegan despues (o nunca: enlace abierto sin cuenta, o fuera del visor): la pagina ya esta pintada sin ellos
+  var cl = window.claude;
+  if (cl && typeof cl.use === 'function') {
+    Promise.resolve().then(function () { return cl.use('db'); }).then(function (db) {
+      if (!db) return;
+      DB = db;
+      db.collection('fotos').onSnapshot(function (snap) {
+        var docs = [];
+        (snap.docs || []).forEach(function (s) { try { var d = s.data(); if (d) docs.push({ id: s.id, d: d }); } catch (e) {} });
+        aplicarFotos(docs);
+        repintar();
+      }, function () {});
+      repintar();
+    }).catch(function () {});
+    Promise.resolve().then(function () { return cl.use('user'); }).then(function (u) {
+      if (!u || typeof u.canEdit !== 'function') { SIN_PERMISO_LEIDO = true; return false; }
+      return u.canEdit();
+    }).then(function (si) {
+      PUEDE = si === true;
+      repintar();
+    }).catch(function () { SIN_PERMISO_LEIDO = true; repintar(); });
+  }
+}
+fetch('datos.json').then(function (r) { if (!r.ok) throw new Error('error ' + r.status); return r.json(); }).then(function (d) {
+  CATS = d[0].cats; FAMS = d[0].fams; NOTA = d[0].nota; AL = d[0].al || ''; AVISO = d[0].aviso || ''; MODELOS = d.slice(1);
+  arrancar();
+}).catch(function (e) { document.getElementById('cuenta').textContent = 'No pude cargar el catálogo (' + e.message + '). Recarga la página.'; });
+</script>
+
+<script>
+/* =====================================================================================================================
+   guarda.js - EL CATALOGO CON FOTOS, GUARDADO EN EL APARATO. Claude, 28/12/2026 (David: 'El catalogo no funciona sin red').
+   El catalogo vive en el sitio, en su carpeta (catalogo/). Esto baja su pagina, sus datos y sus fotos chicas a una cache del
+   aparato para que abra sin internet, y la pone al dia cuando cambian. Lo usan la pantalla de venta (en segundo plano, sin que
+   nadie abra el catalogo) y la pagina del catalogo (al abrirse). Quien sirve lo guardado es el sw.js del catalogo.
+
+   REGLAS
+   - lista.json dice QUE se guarda: { v, al, archivos: [[ruta, bytes, huella sha-256], ...] }. Lo que llega de la red es DATO, no
+     ordenes: se valida su forma (rutas de una forma fija, que no salen de la carpeta; topes de numero y de peso) y CADA archivo se
+     comprueba con su huella antes de guardarlo: una copia a medias, o la copia vieja que el alojamiento puede dar unos minutos,
+     no entra.
+   - ORDEN: primero las fotos; despues datos.json; despues index.html; al final LA MARCA ('_guardado.json': la lista con la que se
+     lleno). Sin la marca no esta guardado. Asi lo que hay en el aparato siempre es un catalogo entero: el de antes o el nuevo.
+   - Si se corta, lo bajado se queda y la vez siguiente sigue donde iba (cada archivo guardado lleva su huella).
+   - Nada de aqui toca la venta: es otra cache ('davan-catalogo-1', que no empieza por el prefijo de ningun sitio) y no usa la
+     base de datos del aparato. Si falla, la venta sigue igual.
+   - Lo que se pide a la red lleva '?' (lista.json?t=..., foto.jpg?h=...): el sw.js del catalogo deja pasar a la red todo lo que
+     lleva '?' y sirve de la cache lo que no lo lleva.
+   ===================================================================================================================== */
+(function (raiz) {
+  'use strict';
+  var CACHE = 'davan-catalogo-1', MARCA = '_guardado.json';
+  var RUTA_BUENA = /^(?:index\.html|datos\.json|f\/[A-Za-z0-9_-]{1,80}\.jpg)$/, HUELLA_BUENA = /^[0-9a-f]{64}$/, V_BUENA = /^[0-9a-f]{16,64}$/;
+  var TOPE_ARCHIVOS = 3000, TOPE_UNO = 4 * 1024 * 1024, TOPE_TODO = 120 * 1024 * 1024, TOPE_LISTA = 2 * 1024 * 1024;
+  var A_LA_VEZ = 2, MS_LISTA = 20000, MS_ARCHIVO = 45000;
+  var enMarcha = {};      // por carpeta: la bajada que esta corriendo en esta pagina (dos avisos seguidos no bajan dos veces)
+
+  function soporta() { return typeof caches !== 'undefined' && typeof fetch === 'function' && typeof crypto !== 'undefined' && !!crypto.subtle && typeof Response === 'function'; }
+  function tipoDe(ruta) { return /\.jpg$/.test(ruta) ? 'image/jpeg' : /\.json$/.test(ruta) ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8'; }
+  function hex(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += (b[i] < 16 ? '0' : '') + b[i].toString(16); return s; }
+  function huellaDe(buf) { return crypto.subtle.digest('SHA-256', buf).then(hex); }
+  // la lista, validada: lo que no tiene la forma esperada no se usa (devuelve null)
+  function validar(l) {
+    if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
+    if (typeof l.v !== 'string' || !V_BUENA.test(l.v)) return null;
+    if (!Array.isArray(l.archivos) || l.archivos.length < 2 || l.archivos.length > TOPE_ARCHIVOS) return null;
+    var vistos = {}, archivos = [], bytes = 0;
+    for (var i = 0; i < l.archivos.length; i++) {
+      var a = l.archivos[i];
+      if (!Array.isArray(a) || a.length !== 3) return null;
+      var ruta = a[0], n = a[1], h = a[2];
+      if (typeof ruta !== 'string' || !RUTA_BUENA.test(ruta) || vistos[ruta]) return null;
+      if (typeof n !== 'number' || !isFinite(n) || n !== Math.floor(n) || n < 1 || n > TOPE_UNO) return null;
+      if (typeof h !== 'string' || !HUELLA_BUENA.test(h)) return null;
+      vistos[ruta] = true; bytes += n; archivos.push([ruta, n, h]);
+    }
+    if (!vistos['index.html'] || !vistos['datos.json'] || bytes > TOPE_TODO) return null;
+    return { v: l.v, al: typeof l.al === 'string' ? l.al.slice(0, 80) : '', archivos: archivos, n: archivos.length, bytes: bytes };
+  }
+  function conTiempo(url, ms) {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, ms);
+    return fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+  }
+  function leerMarca(cache, base) {
+    return cache.match(base + MARCA).then(function (r) { return r ? r.json() : null; }).then(validar, function () { return null; });
+  }
+  // estan en la cache todos los archivos de la lista? 'justa': ademas, cada uno con la huella de la lista. Para decir 'esta
+  // guardado' basta con que esten todos (una foto que cambio a medio bajar no deja el catalogo sin abrir); para dar por buena
+  // una bajada, o para saltarsela, tienen que ser justo los de la lista.
+  function entera(cache, base, lista, justa) {
+    return Promise.all(lista.archivos.map(function (a) {
+      return cache.match(base + a[0]).then(function (r) { return !!r && (!justa || r.headers.get('X-Huella') === a[2]); });
+    })).then(function (hay) { return hay.every(Boolean); });
+  }
+  function resumen(l) { return l ? { v: l.v, al: l.al, n: l.n, bytes: l.bytes } : null; }
+
+  // LO QUE HAY GUARDADO (sin red): { guardado, v, al, n, bytes }
+  function estado(base) {
+    if (!soporta()) return Promise.resolve({ guardado: false, sinSoporte: true });
+    return caches.has(CACHE).then(function (hay) {      // mirar no crea la cache: sin ella, no hay nada guardado
+      if (!hay) return { guardado: false };
+      return caches.open(CACHE).then(function (cache) {
+        return leerMarca(cache, base).then(function (m) {
+          if (!m) return { guardado: false };
+          return entera(cache, base, m, false).then(function (si) { var o = resumen(m); o.guardado = si; return o; });
+        });
+      });
+    }).catch(function () { return { guardado: false }; });
+  }
+
+  // BAJAR Y GUARDAR. o: { avance({ hechos, total }), ceder() (promesa: la pagina deja pasar lo suyo), seguir() (false = parar) }
+  // Devuelve { estado, guardado, v, al, n, bytes, bajados, faltan }:
+  //   aldia      lo guardado ya era lo ultimo            guardado    se bajo y quedo completo
+  //   falta      no se pudo todo (se corto, un archivo no cuadra): sigue la vez siguiente; lo de antes, si lo habia, sigue entero
+  //   sinred     no se pudo leer la lista                mala        la lista no tiene la forma esperada
+  //   sinespacio el aparato no deja guardar              sinsoporte  este navegador no puede         parado  lo paro la pagina
+  function guardar(base, o) {
+    o = o || {};
+    if (!soporta()) return Promise.resolve({ estado: 'sinsoporte', guardado: false });
+    if (enMarcha[base]) return enMarcha[base];
+    var p = bajar(base, o).then(function (r) { delete enMarcha[base]; return r; }, function (e) { delete enMarcha[base]; return { estado: 'falta', guardado: false, error: String(e && e.message || e).slice(0, 120) }; });
+    enMarcha[base] = p;
+    return p;
+  }
+  async function bajar(base, o) {
+    var cache = (await caches.has(CACHE)) ? await caches.open(CACHE) : null;      // todavia no se crea: sin lista buena no hay nada que guardar
+    var antes = cache ? await leerMarca(cache, base) : null, antesEntera = antes ? await entera(cache, base, antes, false) : false;
+    var fin = function (estadoFinal, mas) {
+      var r = { estado: estadoFinal, guardado: antesEntera }, a = antesEntera ? resumen(antes) : {};
+      Object.keys(a).forEach(function (k) { r[k] = a[k]; });
+      Object.keys(mas || {}).forEach(function (k) { r[k] = mas[k]; });
+      return r;
+    };
+    var cruda;
+    try {
+      var r0 = await conTiempo(base + 'lista.json?t=' + Math.floor(Date.now() / 300000), MS_LISTA);
+      if (!r0.ok) return fin('sinred', { http: r0.status });
+      var txt = await r0.text();
+      if (txt.length > TOPE_LISTA) return fin('mala');
+      cruda = JSON.parse(txt);
+    } catch (e) { return fin(e instanceof SyntaxError ? 'mala' : 'sinred'); }
+    var lista = validar(cruda);
+    if (!lista) return fin('mala');
+    if (antesEntera && antes.v === lista.v && (await entera(cache, base, lista, true))) return fin('aldia', { bajados: 0, faltan: 0 });
+    if (!cache) cache = await caches.open(CACHE);
+
+    // lo que falta: lo que no esta en la cache con la huella de la lista. Las fotos primero; datos.json y index.html, al final.
+    var orden = lista.archivos.filter(function (a) { return a[0] !== 'datos.json' && a[0] !== 'index.html'; })
+      .concat(lista.archivos.filter(function (a) { return a[0] === 'datos.json'; }), lista.archivos.filter(function (a) { return a[0] === 'index.html'; }));
+    var hechos = 0, bajados = 0, fallos = 0, lleno = false, parado = false;
+    var avisar = function () { if (typeof o.avance === 'function') { try { o.avance({ hechos: hechos, total: lista.n }); } catch (e) {} } };
+    var uno = async function (a) {
+      var url = base + a[0];
+      var ya = await cache.match(url);
+      if (ya && ya.headers.get('X-Huella') === a[2]) { hechos++; return true; }
+      var r = await conTiempo(url + '?h=' + a[2].slice(0, 16), MS_ARCHIVO);
+      if (!r.ok) return false;
+      var buf = await r.arrayBuffer();
+      if (buf.byteLength !== a[1] || (await huellaDe(buf)) !== a[2]) return false;      // a medias, o una copia que no es la de la lista
+      try {
+        await cache.put(url, new Response(buf, { status: 200, headers: { 'Content-Type': tipoDe(a[0]), 'Content-Length': String(a[1]), 'X-Huella': a[2] } }));
+      } catch (e) { if (e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message)))) lleno = true; return false; }
+      hechos++; bajados++;
+      return true;
+    };
+    var tanda = async function (cola) {      // 'A_LA_VEZ' a la vez; un fallo no para a las demas (lo que entre, ya esta para la proxima)
+      var i = 0;
+      var obrero = async function () {
+        while (i < cola.length && !lleno && !parado) {
+          var a = cola[i++], bien = false;
+          if (typeof o.seguir === 'function' && !o.seguir()) { parado = true; break; }
+          try { bien = await uno(a); } catch (e) { bien = false; }
+          if (!bien) fallos++;
+          avisar();
+          if (typeof o.ceder === 'function') { try { await o.ceder(); } catch (e) {} }
+        }
+      };
+      var obreros = []; for (var k = 0; k < A_LA_VEZ; k++) obreros.push(obrero());
+      await Promise.all(obreros);
+    };
+    var fotos = orden.filter(function (a) { return a[0] !== 'datos.json' && a[0] !== 'index.html'; });
+    var cola2 = orden.filter(function (a) { return a[0] === 'datos.json' || a[0] === 'index.html'; });
+    await tanda(fotos);
+    var faltanDe = function () { return lista.n - hechos; };
+    if (lleno) return fin('sinespacio', { bajados: bajados, faltan: faltanDe() });
+    if (parado) return fin('parado', { bajados: bajados, faltan: faltanDe() });
+    if (fallos) return fin('falta', { bajados: bajados, faltan: faltanDe() });
+    for (var j = 0; j < cola2.length; j++) {      // de uno en uno y en su orden: los datos solo entran con todas sus fotos dentro
+      var bien = false;
+      try { bien = await uno(cola2[j]); } catch (e) { bien = false; }
+      avisar();
+      if (lleno) return fin('sinespacio', { bajados: bajados, faltan: faltanDe() });
+      if (!bien) return fin('falta', { bajados: bajados, faltan: faltanDe() });
+    }
+    if (!(await entera(cache, base, lista, true))) return fin('falta', { bajados: bajados, faltan: 1 });
+    try {
+      await cache.put(base + MARCA, new Response(JSON.stringify({ v: lista.v, al: lista.al, archivos: lista.archivos, cuando: Date.now() }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
+    } catch (e) { return fin('sinespacio', { bajados: bajados, faltan: 0 }); }
+    // lo que sobra de esta carpeta (una foto que ya no esta en la lista) se quita DESPUES de la marca
+    try {
+      var debe = {}; lista.archivos.forEach(function (a) { debe[base + a[0]] = true; }); debe[base + MARCA] = true;
+      var claves = await cache.keys();
+      for (var c = 0; c < claves.length; c++) { var u = claves[c].url; if (u.indexOf(base) === 0 && !debe[u]) await cache.delete(claves[c]); }
+    } catch (e) {}
+    var r = resumen(lista); r.estado = 'guardado'; r.guardado = true; r.bajados = bajados; r.faltan = 0; r.antes = antesEntera ? antes.v : '';
+    return r;
+  }
+
+  var G = { CACHE: CACHE, MARCA: MARCA, estado: estado, guardar: guardar, validar: validar };
+  raiz.GuardaCat = G;
+  if (typeof module !== 'undefined' && module.exports) module.exports = G;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+// pegamento.js (28/12) - lo que la pagina del catalogo lleva DE MAS cuando vive en el sitio (no en el artefacto): registra su
+// sw.js, guarda el catalogo en el aparato con guarda.js (va pegado encima de esto, en la misma pagina) y dice como va, abajo.
+// Mira si hay catalogo nuevo al abrirse y al volver a ella (si hace mas de media hora que no miraba). Si baja uno mas nuevo que el
+// que esta ensenando: se recarga sola si nadie la ha tocado desde que se abrio o se volvio a ella; si la estan usando, sale una
+// barra con su boton (no se le cambia la pantalla a quien esta ensenando una prenda).
+(function () {
+  'use strict';
+  var pie = document.createElement('p'); pie.className = 'nota'; pie.id = 'guardado'; pie.setAttribute('role', 'status');
+  var nota = document.getElementById('nota');
+  if (nota && nota.parentNode) nota.parentNode.insertBefore(pie, nota.nextSibling); else document.body.appendChild(pie);
+  function decir(t) { pie.textContent = t; }
+  if (!window.GuardaCat || !('serviceWorker' in navigator)) { decir('Este navegador no guarda el catálogo en el aparato: necesita internet.'); return; }
+  var CADA_MS = 30 * 60000, MS_RECARGA = window.__catRecargaMs || 60000;
+  var base = new URL('./', location.href).href, tocado = false, mostrada = '', enMarcha = false, ultimo = 0;
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (n) { window.addEventListener(n, function () { tocado = true; }, { passive: true, capture: true }); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { tocado = false; return; }      // al volver a la pagina, como recien abierta
+    if (Date.now() - ultimo > CADA_MS && navigator.onLine !== false) revisar();
+  });
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+  function fotosDe(e) { return e && e.n > 2 ? ' (' + (e.n - 2) + ' fotos)' : ''; }
+  function barra(r) {
+    if (document.getElementById('catNuevo')) return;
+    var b = document.createElement('div'); b.id = 'catNuevo'; b.setAttribute('role', 'status');
+    b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;' +
+      'padding:10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));background:var(--verde);color:var(--sobre-verde);font-weight:600';
+    var s = document.createElement('span'); s.textContent = 'Hay un catálogo más nuevo' + (r.al ? ' (' + r.al + ')' : '') + '.';
+    var bt = document.createElement('button'); bt.type = 'button'; bt.id = 'catNuevoVer'; bt.className = 'bot'; bt.textContent = 'Verlo';
+    bt.addEventListener('click', function () { location.reload(); });
+    b.appendChild(s); b.appendChild(bt); document.body.appendChild(b);
+  }
+  function nuevo(r) {
+    var velo = document.getElementById('velo'), hace = MS_RECARGA + 1;
+    try { hace = Date.now() - (Number(sessionStorage.getItem('catRecarga')) || 0); } catch (e) {}
+    if (!tocado && (!velo || velo.hidden) && hace > MS_RECARGA) {
+      try { sessionStorage.setItem('catRecarga', String(Date.now())); } catch (e) {}
+      location.reload(); return;
+    }
+    barra(r);
+  }
+  function revisar() {
+    if (enMarcha) return Promise.resolve(null);
+    enMarcha = true; ultimo = Date.now();
+    var habia = !!mostrada;
+    return GuardaCat.guardar(base, { avance: function (a) { if (!habia) decir('Guardando el catálogo en este aparato: ' + a.hechos + ' de ' + a.total + '…'); } }).then(function (r) {
+      enMarcha = false;
+      if (!r) return null;
+      if (r.estado === 'guardado' || r.estado === 'aldia') decir('Guardado en este aparato' + fotosDe(r) + ': abre también sin internet.');
+      else if (r.estado === 'sinsoporte') decir('Este navegador no guarda el catálogo en el aparato: necesita internet.');
+      else if (r.guardado) decir('Guardado en este aparato' + fotosDe(r) + ': abre también sin internet. No se pudo traer lo más nuevo: se intenta la próxima vez.');
+      else if (r.estado === 'sinespacio') decir('Este aparato no tiene espacio para guardar el catálogo: solo abre con internet.');
+      else if (r.estado === 'sinred') decir('No se pudo guardar el catálogo en este aparato (sin conexión): se intenta la próxima vez que se abra.');
+      else decir('No se terminó de guardar el catálogo en este aparato' + (r.faltan ? ' (faltan ' + r.faltan + ')' : '') + ': se sigue la próxima vez que se abra con internet.');
+      if (r.estado === 'guardado' && mostrada && r.v !== mostrada) nuevo(r);
+      else if (r.guardado && !mostrada) mostrada = r.v;      // la primera vez: lo que se ve es lo que se acaba de guardar
+      return r;
+    }, function () { enMarcha = false; return null; });
+  }
+  window.__catRevisar = revisar;      // para las simulaciones (no cambia nada de la pagina)
+  GuardaCat.estado(base).then(function (e) {
+    if (e && e.guardado) mostrada = e.v;
+    if (navigator.onLine === false) {
+      decir(mostrada ? 'Sin internet: se ve lo guardado en este aparato' + fotosDe(e) + '.' : 'Sin internet: el catálogo todavía no está guardado en este aparato.');
+      return null;
+    }
+    decir(mostrada ? 'Guardado en este aparato' + fotosDe(e) + ': abre también sin internet.' : 'Guardando el catálogo en este aparato…');
+    return revisar();
+  }).catch(function () {});
+})();
+
+</script>
+</body>
+</html>
