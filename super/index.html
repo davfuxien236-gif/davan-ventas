@@ -335,9 +335,10 @@
   <section id="vCat" class="oculto">
     <h2 style="margin-top:4px">Catálogo</h2>
     <div class="tarjeta">
-      <p style="margin:0 0 12px">El catálogo con fotos se abre en otra pestaña del navegador. Necesita internet.</p>
+      <p style="margin:0 0 12px">El catálogo con fotos se abre en otra pestaña del navegador.</p>
       <button id="catAbrir" class="primario grande" type="button">Abrir el catálogo</button>
-      <p class="pie" style="margin:12px 0 0">Se actualiza cada mañana. Lo que tengas en el ticket se queda como está: al volver a esta pantalla sigues vendiendo.</p>
+      <p class="pie" id="catEstado" role="status" style="margin:12px 0 0"></p>
+      <p class="pie" style="margin:8px 0 0">Se actualiza cada mañana. Lo que tengas en el ticket se queda como está: al volver a esta pantalla sigues vendiendo.</p>
     </div>
   </section>
 
@@ -387,6 +388,7 @@
 <script src="./modelo.js"></script>
 <script src="./nucleo.js"></script>
 <script src="./db.js"></script>
+<script src="./guarda.js"></script>
 <script src="./app.js"></script>
 <script src="./hojas.js"></script>
 <script src="./inventario.js"></script>
