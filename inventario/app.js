@@ -47,10 +47,15 @@ function sinCaja() { return !SOLO_VER && sinTurno(); }
 const SEMANA_REFRESCO_MS = 3600000;      // un dia pasado de la semana se vuelve a pedir, como mucho, cada hora
 const SEMANA_ANT_REFRESCO_MS = 6 * 3600000;      // (27/12) un dia de la semana PASADA (ya cerrada) se vuelve a pedir, como mucho, cada seis horas
 const VER_DIA_VUELVE_MS = 600000;        // (22/12) en la tienda, un dia anterior que se esta mirando vuelve solo a hoy a los 10 minutos
-// (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador; aqui no se guarda nada de el.
-const CATALOGO_URL = 'https://claude.ai/artifact/HNyFv142f4KWHfCg4CEbn1';
+// (CAT) el catalogo con fotos: una pagina aparte, la misma para todas las tiendas. Se abre en otra pestana del navegador.
+// (28/12; David: 'El catalogo no funciona sin red') VIVE EN EL SITIO, en su carpeta, y SE GUARDA EN EL APARATO (guarda.js): la pantalla lo
+// baja sola con red, en segundo plano, y lo pone al dia; asi abre tambien sin internet. Es otra cache y otra carpeta: la venta no se toca.
+const CATALOGO_DIR = '../catalogo/';      // en los sitios de verdad, que viven en su subcarpeta, '../catalogo/' (lo cambia tools/sitio.js)
+const CAT_CADA_MS = 3 * 3600000, CAT_REINTENTO_MS = 10 * 60000, CAT_TOPE_MS = 6 * 3600000, CAT_ARRANQUE_MS = 12000;      // mirar si hay catalogo nuevo: cada 3 h. Si no salio: a los 10 min, y cada vez el doble, hasta 6 h
+const PANTALLA_CADA_MS = 30 * 60000;      // (28/12; David: 'Faltaba cerrar y actualizar') con la pagina ABIERTA, mirar si hay pantalla nueva cada media hora: antes solo se miraba al abrirla o con «Actualizar», y una tablet abierta todo el dia no se enteraba de la segunda subida
 const S = {
   cfg: null, meta: {}, cat: new Map(), arts: [], p6: {}, filas: [], vendedora: null,
+  catFotos: { guardado: false }, catSw: false, catMs: 0, catEnMarcha: false, catAvance: null, catUltimo: '', catFallos: 0,      // (28/12) el catalogo con fotos guardado en el aparato
   ticket: [], fijo: null,                         // el ticket en curso y, si se anade a uno de hoy, cual
   enviando: false, bajando: false, error: '', parado: false, intentos: 0, reintento: null, versionVieja: false,
   desfase: null, relojFila: 'ok', sw: false, persistente: null, flujo: null, versionNueva: false, tiempos: {},
@@ -1391,11 +1396,62 @@ function pintarRes() {
     r.total ? (r.total > r.lista.length ? 'Se ven ' + r.lista.length + ' de ' + r.total + ': escribe más.' : r.total + ' artículo(s).') : 'Nada con eso en el catálogo de esta tablet.';
   $('exisPie').textContent = exisPie();                 // (W4) de cuando son las existencias que se ven
 }
-// (CAT) el catalogo con fotos es una pagina aparte: se abre en otra pestana y la venta se queda como estaba. Sin red no se intenta.
+// (CAT) el catalogo con fotos es una pagina aparte: se abre en otra pestana y la venta se queda como estaba.
+// (28/12) Guardado en el aparato, abre tambien sin red. Sin red y sin guardar, avisa y no abre nada.
+function catTiene() { return !SOLO_VER && !SOLO_INV && typeof GuardaCat !== 'undefined'; }
+function catBase() { return new URL(CATALOGO_DIR, location.href).href; }
+function catListo() { return !!(S.catFotos && S.catFotos.guardado && S.catSw); }      // guardado y con quien lo sirva sin red (su sw)
 function abrirCatalogo() {
-  if (navigator.onLine === false) { aviso('Sin internet: el catálogo no abre ahora.'); return; }
-  const a = document.createElement('a'); a.href = CATALOGO_URL; a.target = '_blank'; a.rel = 'noopener';
+  if (navigator.onLine === false && !catListo()) { aviso('Sin internet, y el catálogo todavía no está guardado en este aparato.'); return; }
+  const a = document.createElement('a'); a.href = CATALOGO_DIR; a.target = '_blank'; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
+  catGuardar(false);
+}
+function catTexto() {
+  if (!catTiene()) return '';
+  const e = S.catFotos || {}, av = S.catAvance, u = S.catUltimo;
+  if (catListo()) return 'Guardado en este aparato' + (e.n > 2 ? ' (' + (e.n - 2) + ' fotos)' : '') + ': abre también sin internet.' + (e.al ? ' Datos del ' + e.al + '.' : '') +
+    (u === 'falta' || u === 'sinred' || u === 'mala' ? ' No se pudo mirar si hay uno más nuevo: se intenta más tarde.' : '');
+  if (S.catEnMarcha) return 'Guardando el catálogo en este aparato' + (av ? ': ' + av.hechos + ' de ' + av.total : '') + '…';
+  if (u === 'sinespacio') return 'Este aparato no tiene espacio para guardar el catálogo: solo abre con internet.';
+  if (u === 'sinsoporte') return 'Este navegador no guarda el catálogo: solo abre con internet.';
+  return enRed() ? 'Todavía no está guardado en este aparato: se guarda solo, con internet, en unos minutos.' : 'Todavía no está guardado en este aparato: necesita internet una vez.';
+}
+function pintarCat() { const e = $('catEstado'); if (e) e.textContent = catTexto(); }
+async function catMirar() {      // lo que hay guardado y si esta su sw (sin red)
+  if (!catTiene()) return;
+  try { S.catFotos = await GuardaCat.estado(catBase()); } catch (e) { S.catFotos = { guardado: false }; }
+  try { const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration(catBase()) : null; S.catSw = !!(reg && reg.scope === catBase() && (reg.active || reg.waiting || reg.installing)); } catch (e) { S.catSw = false; }
+  pintarCat();
+}
+// Bajar el catalogo o ponerlo al dia. Sola: cada CAT_CADA_MS. Si la ultima vez no hubo red, a los CAT_REINTENTO_MS (mirar no cuesta). Si
+// se corto, algo no cuadro o no cabe: a los CAT_REINTENTO_MS y cada vez el doble, hasta CAT_TOPE_MS (un aparato sin espacio, o un archivo
+// que no cuadra, no gasta datos cada 10 min). A mano (al abrirlo), una vez por minuto como mucho. No estorba a la venta: de dos en dos
+// archivos, y entre uno y otro deja pasar lo que la tablet tenga por mandar.
+function catEspera() {
+  const u = S.catUltimo, re = window.__catReintentoMs || CAT_REINTENTO_MS;
+  if (!u || u === 'guardado' || u === 'aldia') return window.__catCadaMs || CAT_CADA_MS;
+  if (u === 'sinred' || u === 'parado') return re;
+  return Math.min(re * Math.pow(2, Math.min(Math.max(S.catFallos, 1) - 1, 10)), window.__catTopeMs || CAT_TOPE_MS);
+}
+async function catGuardar(sola) {
+  if (!catTiene() || !S.cfg || S.catEnMarcha || navigator.onLine === false) return;
+  if (Date.now() - (S.catMs || 0) < (sola ? catEspera() : 60000)) return;
+  S.catEnMarcha = true; S.catMs = Date.now(); S.catAvance = null; pintarCat();
+  let r = null;
+  try {
+    r = await GuardaCat.guardar(catBase(), {
+      avance: a => { S.catAvance = a; pintarCat(); },
+      ceder: async () => { if (S.enviando || S.filas.some(f => f.estado === 'pendiente')) await new Promise(ok => setTimeout(ok, 1200)); }
+    });
+  } catch (e) { r = null; }
+  S.catUltimo = r ? r.estado : 'falta';
+  if (S.catUltimo === 'guardado' || S.catUltimo === 'aldia') S.catFallos = 0;
+  else if (S.catUltimo !== 'sinred' && S.catUltimo !== 'parado') S.catFallos++;      // las veces seguidas que se corto, no cuadro o no cupo
+  // el sw del catalogo (su carpeta, su alcance): sin el, lo guardado no abre sin red. Tambien lo registra la pagina del catalogo al abrirse.
+  if (r && r.guardado && 'serviceWorker' in navigator && !window.__sinSW) { try { await navigator.serviceWorker.register(CATALOGO_DIR + 'sw.js', { scope: CATALOGO_DIR }); } catch (e) {} }
+  S.catEnMarcha = false; S.catAvance = null;
+  await catMirar();
 }
 function verVista(id) {
   ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCat', 'vCaja', 'vMetas', 'vInv'].forEach(v => { const e = $(v); if (e) ver(e, v === id); });      // (W4.5) vCaja: la caja, en su pestana
@@ -1406,6 +1462,7 @@ function verVista(id) {
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
   if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
   if (id === 'vInv') pintarInv();
+  if (id === 'vCat') pintarCat();      // (28/12) como va lo guardado en el aparato
   if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}).then(() => traerSemanaAnt(false)).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla; (27/12) y despues, si alguien la va a ver, la semana pasada
 }
 
@@ -1678,10 +1735,12 @@ async function servidorFijo() {
 }
 async function iniciar() {
   if ('serviceWorker' in navigator && !window.__sinSW) {
-    const habia = !!navigator.serviceWorker.controller;
+    let habia = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js').then(reg => { if (navigator.onLine) reg.update().catch(() => {}); }).catch(() => {});
     navigator.serviceWorker.ready.then(() => { S.sw = true; pedirVersionSW(); }).catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { pedirVersionSW(); if (!habia) return; S.versionNueva = true; aplicarVersionNueva(); });
+    // (28/12) 'habia = true': el primer cambio de una pagina abierta SIN sw (la primera vez de un aparato) es su propio sw tomando el mando y no
+    // recarga; los siguientes ya son versiones nuevas. Antes esa pagina no tomaba ninguna hasta que se cerraba y se volvia a abrir.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { pedirVersionSW(); if (!habia) { habia = true; return; } S.versionNueva = true; aplicarVersionNueva(); });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { S.persistente = !!p; }).catch(() => {});
   $('cfgGuardar').addEventListener('click', guardarConfig);
@@ -1716,7 +1775,12 @@ async function iniciar() {
     if (S.cfg && S.diaPintado !== hoy() && (vistaAbierta('vHoy') || vistaAbierta('vCaja') || vistaAbierta('vMetas'))) pintarTodo();     // paso la medianoche con la pantalla abierta
     if (S.cfg && S.verDia && diaVista() === hoy()) pintarTodo();      // (22/12) el dia anterior que se miraba en la tienda vuelve solo a hoy
   }, MIRAR_CADA_MS);
-  setInterval(() => { if (S.cfg && !document.hidden && !SOLO_VER) bajar(); }, BAJAR_CADA_MS);      // (SUP) la de ver lleva su propio ritmo (abajo)
+  setInterval(() => { if (S.cfg && !document.hidden && !SOLO_VER) { bajar(); renovarPantallaCada(window.__pantallaCadaMs || PANTALLA_CADA_MS); } }, window.__bajarCadaMs || BAJAR_CADA_MS);      // (SUP) la de ver lleva su propio ritmo (abajo); (28/12) y mira si hay pantalla nueva
+  if (catTiene()) {      // (28/12) el catalogo con fotos, guardado en el aparato: se mira lo que hay y, con red, se baja o se pone al dia
+    catMirar().then(() => setTimeout(() => catGuardar(true), window.__catArranqueMs || CAT_ARRANQUE_MS)).catch(() => {});
+    setInterval(() => { if (!document.hidden) catGuardar(true); }, window.__catTicMs || 5 * 60000);
+    window.addEventListener('online', () => setTimeout(() => catGuardar(true), 5000));
+  }
   if (SOLO_VER) {      // (SUP)
     document.body.classList.add('soloVer');
     $('vConfig').querySelector('h1').textContent = 'Preparar este aparato para ver';

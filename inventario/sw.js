@@ -1,10 +1,10 @@
 // sw.js - guarda la pantalla en la tablet para que abra sin red.
 // El extremo (otra direccion) NO pasa por aqui: las filas y el catalogo van directo.
 'use strict';
-const VERSION = 'w4-5-6a0860d9';
+const VERSION = 'w4-5-76331381';
 const PREFIJO = 'davan-inv-';      // (W4b) el sitio de la tienda lleva otro (lo cambia tools/sitio.js): cada sitio borra SOLO sus caches viejas
 const CACHE = PREFIJO + VERSION;
-const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './modelo.js', './nucleo.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
+const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './modelo.js', './nucleo.js', './guarda.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
 
 self.addEventListener('install', e => {
   // 'reload': cada archivo se pide a la red, sin pasar por lo que el navegador tenga guardado. Un alojamiento de verdad
@@ -23,8 +23,16 @@ self.addEventListener('activate', e => {
       .then(() => self.clients.claim())
   );
 });
+// (28/12) EL CATALOGO GUARDADO EN EL APARATO vive en otra carpeta (catalogo/) y en otra cache, con su propio sw. Este sw solo se ocupa de
+// LOS ARCHIVOS DE SU CARPETA (su cascaron, todos sueltos en ella) y solo mira en SU cache:
+// - lo que la pantalla pide a otra carpeta (la lista y las fotos del catalogo) no pasa por aqui: va derecho a la red. Asi nunca sale de
+//   lo ya guardado (no se veria lo nuevo) y una bajada larga no tiene ocupado a este sw (uno ocupado retrasa a la version siguiente);
+// - antes se buscaba en TODAS las caches del sitio; ahora, con 'cacheName' (y no con caches.open, que la CREA si no esta: un sw viejo
+//   que aun atendia algo volvia a dejar su cache, vacia).
+const CARPETA = new URL('./', self.location).pathname;
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== self.location.origin) return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+  if (!u.pathname.startsWith(CARPETA) || u.pathname.slice(CARPETA.length).includes('/')) return;
+  e.respondWith(caches.match(e.request, { ignoreSearch: true, cacheName: CACHE }).then(r => r || fetch(e.request)));
 });
