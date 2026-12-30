@@ -180,6 +180,8 @@
      gerente o no esta activa), 'altas'. 'pendiente' (David aun no lo aprobo, o lo puso otra vez en espera) tampoco escribe nada,
      pero SI se reintenta sola: en cuanto David lo aprueba, lo guardado sale. */
   var LISTA_PARAN = ['tienda', 'soloInventario', 'sinGerente', 'altas'];
+  /* (David, 29/12) VENTA DE OTRA VENDEDORA: lo que queda en las Notas de la primera fila del ticket, delante del nombre de quien lo cobro */
+  var MARCA_COBRO = 'cobr\u00f3: ';
   var SIN_PROVEEDOR = 'no se sabe';   /* lo que va tras 'proveedor: ' en las notas de una venta sin codigo cuando no se eligio ninguno */
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function num(x) {   /* lo tecleado -> numero, o NaN */
@@ -350,6 +352,16 @@
   function venta(ctx, b) {
     var f = [], defs = [], total = 0;
     var ls = b.lineas || [], pago = b.pago || {}, tk = ticketDe(ctx, b);
+    /* (David, 29/12 20:57) VENTA DE OTRA VENDEDORA DE LA MISMA TIENDA: la que atendio a la clienta ('vuelvo mas tarde') y aviso. b.ventaDe = su
+       nombre, que tiene que estar en b.vendedoras (la lista de la tienda). Las filas del ticket van a SU nombre (asi cuenta en sus metas y
+       en su comision) y en las Notas de la primera queda quien lo cobro ('cobro: X'), detras de las notas de la linea y delante de la
+       observacion. Solo en un ticket NUEVO. Sin ventaDe, o si es la misma que cobra, todo queda como antes. */
+    var cobra = txt(ctx.vendedora), de = txt(b.ventaDe).replace(/\s+/g, ' ').trim(), deOtra = !!de && de !== cobra;
+    if (deOtra) {
+      if (tk.anadido) f.push('cobrarlo en un ticket nuevo (a un ticket que ya existe no se le cambia de quien es)');
+      else if ((b.vendedoras || []).indexOf(de) < 0) f.push('una vendedora de esta tienda (' + de + ' no esta en la lista)');
+      else if (!cobra) f.push('quien cobra (elige tu nombre)');
+    }
     if (!ls.length) f.push('una prenda en el ticket');
     ls.forEach(function (l, i) {
       var art = vacio(l.codigo) ? null : M.buscar(ctx.cat, l.codigo);
@@ -392,7 +404,23 @@
     f = f.concat(ppV.faltas);
     if (defs.length > MAX_LINEAS) f.push('un ticket de ' + MAX_LINEAS + ' filas como mucho (partelo en dos)');
     if (f.length) return fin(f, []);
-    return fin([], conObs(lineas(ctx, tk, defs), obsCon(ppV.notas, b.obs)), { ticket: tk.id, nticket: tk.nticket, total: total });
+    var ctxV = ctx;
+    if (deOtra) { ctxV = {}; for (var kV in ctx) if (Object.prototype.hasOwnProperty.call(ctx, kV)) ctxV[kV] = ctx[kV]; ctxV.vendedora = de; }
+    var filasV = lineas(ctxV, tk, defs);
+    if (deOtra) conObs(filasV, MARCA_COBRO + cobra);   /* delante de la observacion: asi no la corta el tope del texto */
+    return fin([], conObs(filasV, obsCon(ppV.notas, b.obs)), { ticket: tk.id, nticket: tk.nticket, total: total, ventaDe: deOtra ? de : '' });
+  }
+  /* las Notas de una fila sin la marca de quien cobro (para ensenarlas: quien cobro ya se dice aparte) */
+  function sinMarcaCobro(notas) { return txt(notas).replace(/(^| \/ )cobr[o\u00f3]: [^\/]+?(?= \/ |$)/, '').replace(/^ \/ /, ''); }
+  /* quien COBRO un ticket que es de otra vendedora (lo dice la marca en las Notas de alguna de sus filas), o '' */
+  function cobroDe(ls) {
+    var out = '';
+    (ls || []).forEach(function (l) {
+      if (out) return;
+      var m = /(?:^| \/ )cobr[o\u00f3]: ([^\/]+?)(?= \/ |$)/.exec(txt(l && l.notas));
+      if (m) out = m[1].replace(/\s+/g, ' ').trim();
+    });
+    return out;
   }
 
   /* APARTADO: b = { codigo, precio (solo si el catalogo no lo trae), cliente, clienta ('nombre y telefono'), anticipo,
@@ -716,6 +744,8 @@
       t.total = M.totalDeTicket(t.lineas);
       t.etiqueta = t.deFuera ? (txt(t.lineas[0].marcaDeFuera) || 'otra') + '-' + t.nticket : txt(marca || '') + (marca ? '-' : '') + t.nticket;
       t.vendedora = t.lineas[0].vendedora;
+      t.cobro = cobroDe(t.lineas);   /* (29/12) si lo cobro otra: 'venta de t.vendedora, cobro t.cobro' */
+      if (t.cobro === txt(t.vendedora)) t.cobro = '';
       t.cliente = { genero: t.lineas[0].genero, nacionalidad: t.lineas[0].nacionalidad, edad: t.lineas[0].edad };
       t.pendientes = t.lineas.filter(function (l) { return l.estado !== 'enviada'; }).length;
       var formas = {};
@@ -1715,6 +1745,7 @@
     comisionTickets: comisionTickets,      /* (David, 24/12) */
     horasGDe: horasGDe,      /* (HG, 25/12) */
     nombreLlano: nombreLlano,
+    cobroDe: cobroDe, MARCA_COBRO: MARCA_COBRO, sinMarcaCobro: sinMarcaCobro,      /* (David, 29/12) */
     INV_NO_ESTA: INV_NO_ESTA, INV_POR_APROBAR: INV_POR_APROBAR, INV_DET_MAX: INV_DET_MAX, invQueEliminada: invQueEliminada, invMotivo: invMotivo, invLineaEliminada: invLineaEliminada, invBotonVolver: invBotonVolver, invAvisoQuitado: invAvisoQuitado, invHuella: invHuella, invEsDe: invEsDe, invDudoso: invDudoso, invPuedeVolver: invPuedeVolver, invDevolver: invDevolver, invCadaCuanto: invCadaCuanto,
     INV_SIGUE_MS: INV_SIGUE_MS, invSeSigue: invSeSigue, invPorPreguntar: invPorPreguntar, invDeFila: invDeFila, invClaseLinea: invClaseLinea,
     exisLimpio: exisLimpio, exisIndice: exisIndice, exisZonasDe: exisZonasDe, exisPendiente: exisPendiente, exisDe: exisDe, exisTexto: exisTexto, exisPie: exisPie, EXIS_VIEJO_MS: EXIS_VIEJO_MS,

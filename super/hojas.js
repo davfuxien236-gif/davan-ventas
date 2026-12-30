@@ -215,6 +215,29 @@ function abrirCobrar() {
   const pide = !!fijo && N.anadirPideConfirmar(resumenHoy(), fijo.ticket);
   let misma = !pide;
   const SI_MISMA = 'Sí, es la misma', NO_MISMA = 'No, es otra clienta';
+  // (David, 29/12 20:57) VENTA DE OTRA VENDEDORA DE LA MISMA TIENDA: la que atendio a la clienta ('vuelvo mas tarde') y aviso. Hay que tocar el
+  // boton y elegirla: sin tocarlo todo queda como siempre. El ticket queda a SU nombre (sus metas y su comision) y en las notas, quien lo
+  // cobro. Solo en un ticket nuevo (al que ya existe no se le cambia de quien es) y solo con las de la lista de ESTA tienda.
+  const yo = S.vendedora ? S.vendedora.nombre : '', lista = (S.meta.vendedoras || []).map(v => v[0]), otras = fijo || !yo || PERFIL.sinVentaDe ? [] : lista.filter(n => n !== yo);      // PERFIL.sinVentaDe: un sitio armado sin la opcion
+  let ventaDe = '';
+  const vdCaja = el('div', { id: 'ventaDe' });
+  const vdPintar = paso => {
+    vaciar(vdCaja);
+    const hacer = $('hojaHacer');
+    if (hacer) hacer.textContent = 'Cobrar ' + pesos(total) + (ventaDe ? ' · venta de ' + ventaDe : '');
+    if (!otras.length) return;
+    if (ventaDe) {
+      vdCaja.appendChild(el('div', { class: 'franja azul', id: 'ventaDeFranja' }, [
+        el('span', {}, [el('b', { text: 'Venta de ' + ventaDe + '.' }), ' Cuenta para ella: sus metas y su comisión. La cobra ' + yo + '.']),
+        el('button', { type: 'button', id: 'ventaDeQuitar', text: 'Quitar', onclick: () => { ventaDe = ''; vdPintar(''); enHoja(''); } })]));
+    } else if (paso === 'elegir') {
+      vdCaja.appendChild(campo('¿Quién la atendió? (se le respeta la venta)', chips(otras, o => { ventaDe = o; vdPintar(''); enHoja(''); }, '')));
+      vdCaja.appendChild(el('button', { type: 'button', id: 'ventaDeNo', text: 'No, es mía', onclick: () => vdPintar('') }));
+    } else {
+      vdCaja.appendChild(el('button', { type: 'button', id: 'ventaDeBtn', text: 'Es venta de otra vendedora', onclick: () => vdPintar('elegir') }));
+    }
+  };
+  vdPintar('');
   const ojo = !pide ? null : el('div', { class: 'franja ambar', id: 'anadirOjo' }, [
     el('span', {}, [el('b', { text: 'OJO: el ticket ' + fijo.etiqueta + ' no es el último de hoy.' }), el('br', {}),
       ' Es de las ' + fijo.hora.slice(0, 5) + ' · ' + [fijo.cliente.genero, fijo.cliente.nacionalidad, fijo.cliente.edad].filter(x => x).join(', ') + ' · ' + queEs(fijo) + ' · ' + pesos(fijo.total) + '.',
@@ -225,13 +248,14 @@ function abrirCobrar() {
     }, '')]);
   hoja('Cobrar ' + pesos(total), [
     !fijo ? c.nodo : pide ? ojo : el('p', { class: 'pie', text: 'Se añade al ticket ' + fijo.etiqueta + ': es la misma clienta y sus datos se copian.' }),
-    p.nodo, campo('Observación', obs),
+    p.nodo, campo('Observación', obs), vdCaja,
     acciones('Cobrar ' + pesos(total), () => op(ctx => !misma ? { ok: false, texto: 'Falta decir si es la misma clienta del ticket ' + fijo.etiqueta + '.' } : N.venta(ctx, {
+      ventaDe: ventaDe, vendedoras: lista,
       lineas: S.ticket.map(l => ({ codigo: l.sinCodigo ? (l.codigoEscrito || '') : l.codigo, prenda: l.prenda, cantidad: l.cantidad, precio: l.precio,
                                    descuento: l.descuento, notas: l.notas, proveedor: l.proveedor })),
       pago: p.valor(), pagoExtra: p.extra(), cliente: fijo ? fijo.cliente : c.datos(), obs: obs.value, nticket: resumenHoy().siguienteTicket,
       ticket: fijo ? { id: fijo.ticket, nticket: fijo.nticket, lineas: Math.max.apply(null, fijo.lineas.map(l => Number(l.linea) || 0)), cliente: fijo.cliente } : null
-    }), r => 'Guardado: ticket ' + marca() + '-' + r.nticket + ' · ' + pesos(r.total), () => { S.ticket = []; S.fijo = null; }))]);
+    }), r => 'Guardado: ticket ' + marca() + '-' + r.nticket + ' · ' + pesos(r.total) + (r.ventaDe ? ' · venta de ' + r.ventaDe : ''), () => { S.ticket = []; S.fijo = null; }))]);
 }
 function editarLinea(i) {
   const l = S.ticket[i]; if (!l) return;
@@ -593,13 +617,14 @@ function verTicket(id) {
   // (David, 22/12) un ticket de un dia anterior de la semana solo se mira: ni se anula ni se le anade nada (como en la supervision)
   const otroDia = viendoOtroDia(), soloVer = SOLO_VER || otroDia;
   const t = resumenVista().tickets.find(x => x.ticket === id); if (!t) return;
+  const notasVer = l => cobroVer(t) ? N.sinMarcaCobro(l.notas) : (l.notas || '');      // (29/12) quien la cobro se dice abajo, una vez
   // (SUP; David, 21/12) en la supervision cada linea lleva delante su codigo, o la marca de que se vendio sin codigo (y el escrito a mano, si lo hay)
   const filas = t.lineas.map(l => { const cv = SOLO_VER ? codigoVer(l) : null; return el('div', { class: 'dato2' }, [
     el('span', {}, [chipProv(N.proveedorDe(l, S.cat)), cv && cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null,
       cv && cv.cod ? el('span', { class: 'cods', text: (cv.sin ? 'escrito: ' : '') + cv.cod + ' · ' }) : null,
       (l.tipo === M.TIPO.VENTA ? '' : l.tipo + ' · ') + (l.prenda || l.folio || '') + (l.cantidad > 1 ? ' × ' + l.cantidad : '') +
       (l.descuento ? (SOLO_VER ? ' (precio ' + pesos(l.precio) + (l.cantidad > 1 ? ' c/u' : '') + ', descuento ' + pesos(l.descuento) + ')' : ' (desc. ' + pesos(l.descuento) + ')') : '') +      // (David, 21/12) en la supervision: de que fue el descuento
-      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (l.notas ? ' · ' + l.notas : '')]), el('span', { text: pesos(l.monto) })]); });
+      (l.pago ? ' · ' + M.verPago(l.pago) : '') + (notasVer(l) ? ' · ' + notasVer(l) : '')]), el('span', { text: pesos(l.monto) })]); });
   const puede = soloVer ? { ok: false, porque: 'es solo para ver' } : N.puedeAnular(S.filas, id, hoy(), anulGHoy()), motivo = textoLibre('Por qué se anula'), op = operacion();
   const anular = el('div', { class: 'oculto' }, [campo('Motivo', motivo),
     acciones('Anular el ticket', () => op(ctx => N.anula(ctx, { ticket: id, motivo: motivo.value }, N.puedeAnular(S.filas, id, hoy(), anulGHoy())), 'Ticket ' + t.etiqueta + ' anulado'))]);
@@ -607,7 +632,7 @@ function verTicket(id) {
     otroDia && !SOLO_VER ? el('p', { class: 'pie', id: 'ticketOtroDia', text: 'Del ' + fechaBonita(diaVista()) + ': solo para ver.' }) : null,
     t.anulado ? el('div', { class: 'franja ambar' }, [el('span', { text: 'ANULADO: ' + (t.motivo || '') })]) : null,
     el('div', {}, filas), el('div', { class: 'dato2 fuerte' }, [el('span', { text: 'Total' }), el('span', { text: pesos(t.total) })]),
-    el('p', { class: 'pie', text: t.vendedora + (t.cliente.genero ? ' · ' + [t.cliente.genero, t.cliente.nacionalidad, t.cliente.edad].join(', ') : '') +
+    el('p', { class: 'pie', id: 'ticketDeQuien', text: (cobroVer(t) ? 'Venta de ' + t.vendedora + ' · la cobró ' + cobroVer(t) : t.vendedora) + (t.cliente.genero ? ' · ' + [t.cliente.genero, t.cliente.nacionalidad, t.cliente.edad].join(', ') : '') +
       (t.lineas.some(l => l.folio) ? ' · folio ' + t.lineas.find(l => l.folio).folio : '') + (soloVer ? '' : ' · ' + (t.pendientes ? 'por mandar' : 'mandado')) }),
     soloVer ? null : anular,      // (SUP) en la supervision un ticket solo se mira
     el('div', { class: 'acciones', id: 'ticketBotones' }, [
