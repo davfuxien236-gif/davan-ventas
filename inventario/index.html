@@ -132,6 +132,18 @@
   .acciones button { flex:1; }
   .acciones button.primario { flex:2; }
   #hojaAviso { margin-top:12px; }
+  /* (David, 29/12) en Cobrar: la venta de otra vendedora de la misma tienda */
+  #ventaDe { margin-top:12px; } #ventaDe:empty { display:none; }      /* sin la opcion (sitio armado sin ella, una sola vendedora, al anadir) no deja hueco */
+  #ventaDe > button { width:100%; font-weight:550; color:var(--suave); }
+  #ventaDeNo { margin-top:10px; }
+  #ventaDe .franja { margin-bottom:0; }
+  /* (David, 29/12) en Hoy: lo que lleva vendido cada vendedora en su turno */
+  #hoyTurno { margin-bottom:12px; }
+  #hoyTurno .porvend { margin-top:0; }
+  #hoyTurno .porvend .fila:first-of-type { border-top:none; }
+  #hoyTurno .fila .tquien { min-width:0; overflow-wrap:anywhere; }
+  #hoyTurno .fila.suma { font-weight:700; }
+  #hoyTurno .al { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:10px; } #hoyTurno .al button { min-height:44px; }
   .dos { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
   .menu button { display:block; width:100%; text-align:left; margin-top:8px; }
   .menu small { display:block; color:var(--suave); font-weight:400; }
@@ -296,6 +308,7 @@
         <div id="verDias" class="chips dias oculto"></div>
         <div id="verCab" class="tarjeta oculto"></div>
         <div id="hoyResumen" class="tarjeta oculto"></div>
+        <div id="hoyTurno" class="tarjeta oculto"></div>
         <ul id="hoyLista"></ul>
         <div class="pie" id="hoyPie"></div>
       </div>
