@@ -7,7 +7,7 @@ const M = window.Modelo, N = window.Nucleo;
 const BAJAR_CADA_MS = 15 * 60000, MIRAR_CADA_MS = 60000, DIAS_EN_MEMORIA = 45;
 // (W4b) EL PERFIL DEL SITIO. Esta linea la cambia tools/sitio.js al armar el sitio de la TIENDA (W2_PERFIL=tienda): alli no hay letrero y la
 // direccion del servidor es FIJA. Aqui, en el de pruebas: el letrero se ensena siempre y la direccion se escribe al preparar el aparato.
-const PERFIL = { letrero: '', servidor: "https://script.google.com/macros/s/AKfycbwaAb2-BUkqxjeQ86SAiO0GI1rFAZTYgxOWioTeoS4FivL2CqRBiq10Pjb-2hyzoIm8/exec", sinVentaDe: true };
+const PERFIL = { letrero: '', servidor: "https://script.google.com/macros/s/AKfycbwaAb2-BUkqxjeQ86SAiO0GI1rFAZTYgxOWioTeoS4FivL2CqRBiq10Pjb-2hyzoIm8/exec" };
 // (SUP) LA PANTALLA DE SUPERVISION (PERFIL.ver; la arma tools/sitio.js con W2_PERFIL=super). Es esta misma pantalla, SOLO PARA VER lo del dia
 // de la tienda: los tickets y la caja. No tiene vendedora, no crea ni manda filas (guardar y mandar no hacen nada) y solo llama a 'alta',
 // 'bajar' y 'dia'. Se pone al dia al abrirla, al volver a ella (si paso mas de VER_AL_VOLVER_MS), con su boton y cada VER_CADA_MS mientras
