@@ -656,14 +656,16 @@
     }
     return { estado: e, deOtroDia: e !== 'fuera' && ult.dia !== hoy, dia: ult.dia, hora: ult.hora };
   }
-  /* CAJA: b = { tipo: 'INICIO' | 'FIN', monto, propuesto (INICIO: el ultimo Fin), notas } */
+  /* CAJA: b = { tipo: 'INICIO' | 'FIN', monto, propuesto (INICIO: el ultimo Fin, mas o menos lo que se movio despues), notas,
+     conDespues ((30/12, CP) lo propuesto lleva efectivo de despues del fin: solo cambia el texto que pide la nota) } */
   function caja(ctx, b) {
     var f = [], m = num(b.monto), obs = limpio(b.notas);
     if (b.tipo !== 'INICIO' && b.tipo !== 'FIN') f.push('si es el inicio o el fin de la caja');
     if (!(m >= 0)) f.push(b.tipo === 'FIN' ? 'lo contado en la caja' : 'con cuanto empieza la caja');
     var prop = vacio(b.propuesto) ? '' : num(b.propuesto);
     if (b.tipo === 'INICIO' && prop !== '' && isFinite(prop) && isFinite(m) && M.red2(m) !== M.red2(prop) && !obs) {
-      f.push('una nota: el inicio no es el fin de ayer (' + M.dinero(prop) + ')');
+      f.push(b.conDespues ? 'una nota: el inicio no es lo que debe haber (' + M.dinero(prop) + ': el último fin de caja y lo que se movió después)' :
+        'una nota: el inicio no es el fin de ayer (' + M.dinero(prop) + ')');
     }
     if (f.length) return fin(f, []);
     var extra = { monto: M.red2(m), notas: obs };
@@ -834,19 +836,69 @@
   /* CON CUANTO SE PROPONE ABRIR LA CAJA: el FIN de caja de mayor dia y hora de un dia ANTERIOR a hoy, mirando lo que la
      tablet tiene guardado y lo que dijo el servidor (vivo.ultimoFin: mira todos los aparatos y el respaldo). A igual dia,
      vale el del servidor. null si no hay ninguno: la vendedora escribe con cuanto empieza y no hace falta nota. */
+  /* (30/12, CP; lo pidio Cowork por lo que David vio el martes 29 en una tienda: se movio efectivo DESPUES de contar la caja y al
+     dia siguiente lo propuesto no era lo que habia) 'monto' es LO QUE SE PROPONE: el fin MAS O MENOS EL EFECTIVO QUE SE MOVIO
+     DESPUES DE ESE FIN (efectivoTrasFin, la misma regla que el corte de la 22); 'fin' es lo contado y 'despues' lo que se
+     movio. Lo de despues sale de las filas que se le dan (la pagina le da las suyas y, con red, las de ese dia de todos los
+     aparatos) cuando el fin esta entre ellas: el suyo, o el del servidor si es ese mismo (igual dia e igual monto). Con un fin
+     del servidor que no esta entre las filas, se propone el fin a secas, como antes. Nunca se propone menos de cero:
+     entonces, el fin a secas. Sin nada despues, { dia, monto, de } son los de siempre. A igual dia y hora, el fin de mayor id
+     (el orden del corte). */
   function propuestaInicio(filas, vivo, hoy) {
     var mejor = null;
     (filas || []).forEach(function (f) {
       if (f.clase !== 'CAJA' || f.tipo !== 'FIN' || !(txt(f.dia) < txt(hoy))) return;
-      var k = txt(f.dia) + ' ' + txt(f.hora);
-      if (!mejor || k >= mejor.k) mejor = { k: k, dia: txt(f.dia), monto: M.N(f.monto), de: 'tablet' };
+      var k = txt(f.dia) + ' ' + txt(f.hora) + ' ' + txt(f.id);
+      if (!mejor || k >= mejor.k) mejor = { k: k, dia: txt(f.dia), hora: txt(f.hora), monto: M.N(f.monto), de: 'tablet' };
     });
+    var despues = mejor ? efectivoTrasFin(filas, mejor.dia, '') : 0;
     var u = vivo && vivo.ultimoFin;
     if (u && txt(u.dia) && txt(u.dia) < txt(hoy) && typeof u.monto === 'number' && isFinite(u.monto) && (!mejor || txt(u.dia) >= mejor.dia)) {
-      mejor = { dia: txt(u.dia), monto: u.monto, de: 'servidor' };
+      var mismo = !!mejor && txt(u.dia) === mejor.dia && Math.abs(u.monto - mejor.monto) < 0.005;
+      despues = mismo ? despues : 0;
+      mejor = { dia: txt(u.dia), hora: mismo ? mejor.hora : '', monto: u.monto, de: 'servidor' };
     }
-    return mejor ? { dia: mejor.dia, monto: M.red2(mejor.monto), de: mejor.de } : null;
+    if (!mejor) return null;
+    var fin = M.red2(mejor.monto), prop = M.red2(fin + despues);
+    if (!(prop >= 0)) { prop = fin; despues = 0; }
+    return { dia: mejor.dia, monto: prop, de: mejor.de, fin: fin, despues: despues, hora: mejor.hora };
   }
+  /* (30/12, CP) EL EFECTIVO QUE SE MOVIO DESPUES DEL ULTIMO FIN DE CAJA DE UN DIA. LA REGLA DEL CORTE (Cowork, 30-12 (3) 3.a): lo
+     de todas las filas del dia menos lo de las filas hasta su ultimo FIN, en el orden del corte (hora y luego id). Cuenta lo
+     de siempre (ventas, abonos, entregas, cambios y devoluciones en efectivo; entradas y salidas) y, con signo menos, un
+     ticket en efectivo de antes del fin que se anulo despues. El inicio no entra: es el mismo en las dos cuentas.
+     horaFin: solo hace falta cuando el fin NO esta entre las filas (lo marco otro aparato y lo dijo el servidor): entonces el
+     corte es por la hora. Si entre las filas hay un FIN de esa hora o posterior, manda el (como en el corte). Sin FIN entre
+     las filas y sin hora, 0. */
+  function ordenDia(a, b) { return txt(a.hora) < txt(b.hora) ? -1 : txt(a.hora) > txt(b.hora) ? 1 : txt(a.id) < txt(b.id) ? -1 : txt(a.id) > txt(b.id) ? 1 : 0; }
+  function efectivoTrasFin(filas, dia, horaFin) {
+    var todas = delDia(filas || [], dia).sort(ordenDia), h = txt(horaFin), u = -1, antes;
+    todas.forEach(function (f, i) { if (f.clase === 'CAJA' && f.tipo === 'FIN') u = i; });
+    if (u >= 0 && (!h || txt(todas[u].hora) >= h)) antes = todas.slice(0, u + 1);
+    else if (h) antes = todas.filter(function (f) { return txt(f.hora) <= h; });
+    else return 0;
+    if (antes.length === todas.length) return 0;
+    var mov = function (c) { return M.N(c.entradas) - M.N(c.salidas) + M.N(c.ventasEfectivo) + M.N(c.devolucionesEfectivo) + M.N(c.cambiosEfectivo); };
+    var d = M.red2(mov(M.caja(todas)) - mov(M.caja(antes)));
+    return isFinite(d) ? d : 0;
+  }
+  /* (30/12, CP) EL CIERRE DE ESE DIA SE QUEDO ATRAS? Con la caja cerrada, lo que se movio en efectivo despues del cierre. null si
+     no esta cerrada o si no se movio nada; si no, { hora (la del cierre), fin (lo contado), despues, debe (fin + despues: lo que
+     el cierre deberia decir), aqui (el cierre esta en esta tablet) }. */
+  function cierreAtrasado(filas, vivoHoy, dia) {
+    var ec = estadoCaja(filas, vivoHoy, dia);
+    if (!ec.cerrada || !ec.fin) return null;
+    var d = efectivoTrasFin(filas, dia, ec.fin.hora);
+    if (!d) return null;
+    var fin = M.red2(ec.fin.monto);
+    return { hora: ec.fin.hora, fin: fin, despues: d, debe: M.red2(fin + d), aqui: !!ec.fin.aqui };
+  }
+  /* (30/12, NC; Cowork 30-12 (3) 4) LA CUENTA QUE NO COMISIONA: desde la 22, lo publicado lo dira en la ETIQUETA de la vendedora
+     (el segundo dato de cada una), que acabara en MARCA_NC; el nombre no cambia. Esa cuenta no se ofrece en «Es venta de otra
+     vendedora». La etiqueta entra en el folio de un apartado: se usa SIEMPRE sin la marca (etqSinMarca). Hoy ninguna la trae. */
+  var MARCA_NC = ' (no comisiona)';
+  function noComisiona(etq) { var e = txt(etq); return e.length > MARCA_NC.length && e.slice(-MARCA_NC.length) === MARCA_NC; }
+  function etqSinMarca(etq) { var e = txt(etq); return noComisiona(e) ? e.slice(0, e.length - MARCA_NC.length) : e; }
   /* LA CAJA DE UN DIA, PARA LOS AVISOS: de las filas que la tablet tiene (las suyas y las de la otra tablet que haya
      traido) y de lo que dijo el servidor (vivoHoy = vivo.hoy; solo cuenta si es de ese dia). El inicio es el de hora
      menor y el fin el de hora mayor, como en el modelo. 'aqui' dice si la fila esta en esta tablet.
@@ -1733,7 +1785,8 @@
     efectivo: efectivo, salida: salida, SALIDAS: SALIDAS, claseSalida: claseSalida, suenaASueldo: suenaASueldo, sueldosDeCaja: sueldosDeCaja, turno: turno, pasosDeTurno: pasosDeTurno, estadoTurno: estadoTurno, caja: caja, anula: anula,
     resumen: resumen, puedeAnular: puedeAnular, apartados: apartados, buscar: buscar,
     tanda: tanda, trasSubir: trasSubir, espera: espera, estadoHoja: estadoHoja, comprobarMias: comprobarMias, unirDia: unirDia,
-    otrosDeHoy: otrosDeHoy, turnos: turnos, marcasDeTurno: marcasDeTurno, propuestaInicio: propuestaInicio, estadoCaja: estadoCaja, arqueo: arqueo, copia: copia,
+    otrosDeHoy: otrosDeHoy, turnos: turnos, marcasDeTurno: marcasDeTurno, propuestaInicio: propuestaInicio, efectivoTrasFin: efectivoTrasFin, cierreAtrasado: cierreAtrasado, MARCA_NC: MARCA_NC, noComisiona: noComisiona,
+    etqSinMarca: etqSinMarca, estadoCaja: estadoCaja, arqueo: arqueo, copia: copia,
     colorProveedor: colorProveedor, proveedorDe: proveedorDe, proveedoresDe: proveedoresDe,
     num: num, limpio: limpio, sinAcentos: sinAcentos, enumerar: enumerar, conClientaEnNotas: conClientaEnNotas,
     INV: INV, INV_MAX_LINEAS: INV_MAX_LINEAS, INV_MAX_PIEZAS: INV_MAX_PIEZAS, invSumar: invSumar, invPoner: invPoner, invQuitar: invQuitar, invResumen: invResumen, invMomento: invMomento, conteoContra: conteoContra,

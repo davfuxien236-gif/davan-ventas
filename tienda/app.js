@@ -148,6 +148,31 @@ function textoTraidoDia(d) { const t = diaTraidoVer(d); return t ? 'Traído a la
 function turnoDe(nombre) { return N.estadoTurno(S.filas, nombre, hoy(), horaAhora()); }
 function vivoHoy() { return (S.meta.vivo && S.meta.vivo.hoy) || null; }
 function cajaHoy() { return N.estadoCaja(S.filas, vivoHoy(), hoy()); }
+// (30/12, CP) con la caja cerrada: lo que se movio en efectivo despues de contarla (null si nada), y como se dice
+// (si esa cuenta fallara por dentro, no hay aviso y lo demas sigue: ni los avisos de arriba, ni la caja, ni la salida se quedan sin pintar)
+function cierreAtrasadoHoy() { try { return N.cierreAtrasado(S.filas, vivoHoy(), hoy()); } catch (e) { return null; } }
+function textoCierreAtrasado(ca) {
+  return 'Después del cierre de caja (' + String(ca.hora || '').slice(0, 5) + ') ' + (ca.despues > 0 ? 'entraron ' : 'salieron ') + pesos(Math.abs(ca.despues)) + ' en efectivo' +
+    (ca.debe >= 0 ? ': el cierre dice ' + pesos(ca.fin) + ' y debe haber ' + pesos(ca.debe) + '.' : '.');
+}
+// (30/12, CP) LAS FILAS DEL DIA DEL ULTIMO FIN DE CAJA, DE TODOS LOS APARATOS DE LA TIENDA (la operacion 'dia' da tambien un dia pasado): para
+// saber lo que se movio en efectivo despues de contar la caja aunque fuera en la otra tablet (es lo que hara el corte). Solo en memoria
+// (S.diaFin: las filas de ese dia que esta tablet no tiene); sin red, o si ese dia no llega entero, con lo que haya aqui.
+async function traerDiaDelFin() {
+  try {      // pase lo que pase aqui dentro, la caja se abre: sin esas filas se propone con lo que haya
+    const p = N.propuestaInicio(S.filas, S.meta.vivo, hoy());
+    if (!p || !S.cfg || !enRed() || S.sinDia) return false;
+    if (S.diaFin && S.diaFin.dia === p.dia && Date.now() - S.diaFin.ms < 60000) return true;
+    let r = null;
+    try { r = await llamar('dia', { dia: p.dia }, 8000); } catch (e) { r = null; }
+    await alResponder(r);
+    if (!r || !r.ok || !Array.isArray(r.filas) || r.dia !== p.dia) { if (r && r.error === 'op') S.sinDia = true; return false; }
+    if (r.truncada) return false;
+    S.diaFin = { dia: p.dia, filas: N.unirDia(S.filas, r, S.cfg.dispositivo), ms: Date.now() };
+    return true;
+  } catch (e) { return false; }
+}
+function filasConDiaDelFin() { const d = S.diaFin; return d && d.filas.length ? S.filas.concat(d.filas) : S.filas; }
 function arqueoHoy(contado) { const ec = cajaHoy(); return N.arqueo(S.filas, hoy(), contado, ec.inicio && !ec.inicio.aqui ? ec.inicio.monto : undefined); }
 function deFueraHoy() { const d = hoy(); return S.filas.filter(f => f.deFuera && f.dia === d).length; }
 function hayOtraTablet() {
@@ -166,7 +191,7 @@ function apartadosVivos() { return N.apartados(S.meta.apartados || [], S.meta.ap
 function ctxAhora() {
   const t = tiendaInfo(), v = S.vendedora || {};
   return { tienda: S.cfg.tienda, etqTienda: t.etiqueta, dispositivo: S.cfg.dispositivo, marca: marca(), version: N.VERSION, vendedora: v.nombre || '',
-           etqVendedora: v.etiqueta || '', sello: S.meta.sello || '', cat: S.cat, ms: Date.now(), ultimoMs: S.meta.ultimoMs || 0, azar: N.azar4(Math.random) };
+           etqVendedora: N.etqSinMarca(v.etiqueta || ''), sello: S.meta.sello || '', cat: S.cat, ms: Date.now(), ultimoMs: S.meta.ultimoMs || 0, azar: N.azar4(Math.random) };
 }
 
 // --------------------------------------------------------------------------------------------------- el extremo
@@ -672,7 +697,11 @@ function pintarFranjas() {
     else if (tv.estado === 'fuera') franja('azul', S.vendedora.nombre + ': no has marcado tu entrada.', el('button', { type: 'button', text: 'Marcar entrada', onclick: fTurno }));
     const ec = cajaHoy();
     if (!ec.abierta) franja('ambar', 'Falta el inicio de caja de hoy.', el('button', { type: 'button', text: 'Abrir la caja', onclick: abrirCaja }));
-    else if (ec.cerrada) franja('azul', 'La caja de hoy se cerró a las ' + ec.fin.hora.slice(0, 5) + '. Lo que se guarde ahora entra después del cierre.');
+    else if (ec.cerrada) {
+      const ca = cierreAtrasadoHoy();      // (30/12, CP) si despues de contarla se movio efectivo, se dice cuanto y se ofrece corregir el cierre
+      if (ca) franja('ambar', textoCierreAtrasado(ca), el('button', { type: 'button', id: 'hoyCorregirCierre', text: 'Corregir el cierre', onclick: cerrarCaja }));
+      else franja('azul', 'La caja de hoy se cerró a las ' + ec.fin.hora.slice(0, 5) + '. Lo que se guarde ahora entra después del cierre.');
+    }
   }
   const dias = S.meta.catalogoMs ? Math.floor((Date.now() - S.meta.catalogoMs) / 86400000) : 0;
   if (dias >= 3) franja('azul', 'El catálogo de esta tablet es de hace ' + dias + ' días: ábrela con red para renovarlo.',
@@ -887,6 +916,9 @@ function pintarCaja(r) {
     dato('Contado al cerrar (' + ec.fin.hora.slice(0, 5) + ')', pesos(ec.fin.monto));
     const dif = M.red2(ec.fin.monto - a.esperado);
     dato(Math.abs(dif) < 0.01 ? 'Cuadra' : dif < 0 ? 'Faltan' : 'Sobran', Math.abs(dif) < 0.01 ? '✓' : pesos(Math.abs(dif)), true);
+    let ca = null;      // (30/12, CP) lo que se movio en efectivo despues de contar la caja (si la cuenta fallara, sin aviso)
+    try { ca = N.cierreAtrasado(fv, otro ? null : vivoHoy(), dv); } catch (e) { ca = null; }
+    if (ca) caja.appendChild(el('div', { class: 'franja ambar', id: 'cajaTrasCierre' }, [el('span', { text: textoCierreAtrasado(ca) + (SOLO_VER ? '' : ' Corrige el cierre.') })]));
   }
   caja.appendChild(el('div', { class: 'pie', id: 'cajaPie', text: SOLO_VER ? (otro ? (!diaTraidoVer(dv) ? '' : ec.abierta ? '' : 'Ese día no se abrió la caja. ') + textoTraidoDia(dv) : (ec.abierta ? '' : 'La caja de hoy no se ha abierto. ') + textoAlDia()) : !otra ? 'Lo de esta tablet.' :
     (dt && dt.dia === hoy() ? 'Con lo de la otra tablet hasta las ' + String(dt.hora || '').slice(11, 16) + (dt.truncada ? ' (hay más de 400 filas hoy: puede faltar algo)' : '') + '.' :
