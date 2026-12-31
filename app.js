@@ -311,7 +311,8 @@ function ventaSePuede() { if (SOLO_INV) return false; const l = listaAqui(); ret
 function invSePuede() { if (SOLO_VER) return false; const l = listaAqui(); return !!(S.cfg && (l ? l.gerente : (S.cfg.claveG || S.meta.sinClaves))); }
 function verPestanas() {
   const v = ventaSePuede();
-  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja' || d === 'vMetas') : d === 'vInv' ? invSePuede() : d === 'vCaja' && sinCaja() ? false : v); });      // (28/12) la tienda sin caja no tiene esa pestana
+  document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja' || d === 'vMetas') : d === 'vInv' ? invSePuede() : d === 'vSue' ? sueSePuede() : d === 'vCaja' && sinCaja() ? false : v); });
+  $('pestanas').classList.toggle('muchas', document.querySelectorAll('#pestanas button:not(.oculto)').length >= 7);      // (31/12) con Sueldos son siete: en un telefono, letra mas chica      // (28/12) la tienda sin caja no tiene esa pestana
 }
 const vistaAbierta = id => { const e = $(id); return !!e && !e.classList.contains('oculto'); };      // (22/12) una vista que la pagina no trae cuenta como cerrada
 // un aparato sin permiso de venta (el celular de una gerente) abre en Inventario
@@ -326,6 +327,7 @@ function alCambiarPermisos() {
   if (!$('velo').classList.contains('oculto') || S.ticket.length) return;
   if ((vistaAbierta('vHoy') || vistaAbierta('vBuscar') || vistaAbierta('vCat') || vistaAbierta('vCaja') || vistaAbierta('vMetas') || vistaAbierta('vQuien')) && !ventaSePuede()) soloInventario();
   else if (vistaAbierta('vQuien')) ver($('quienGerencia'), !listaAqui() || invSePuede());
+  else if (vistaAbierta('vSue') && !sueSePuede()) { if (!ventaSePuede()) soloInventario(); else if (S.vendedora) { verVista('vHoy'); pintarTodo(); } else elegirVendedora(); }
   else if (vistaAbierta('vInv') && !invSePuede() && ventaSePuede()) { if (S.vendedora) { verVista('vHoy'); pintarTodo(); } else elegirVendedora(); }
   else if (vistaAbierta('vInv')) pintarInv();
 }
@@ -1531,14 +1533,16 @@ async function catGuardar(sola) {
   await catMirar();
 }
 function verVista(id) {
-  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCat', 'vCaja', 'vMetas', 'vInv'].forEach(v => { const e = $(v); if (e) ver(e, v === id); });      // (W4.5) vCaja: la caja, en su pestana
-  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCat' || id === 'vCaja' || id === 'vMetas' || id === 'vInv';
+  ['vConfig', 'vEspera', 'vQuien', 'vHoy', 'vBuscar', 'vCat', 'vCaja', 'vMetas', 'vInv', 'vSue'].forEach(v => { const e = $(v); if (e) ver(e, v === id); });      // (W4.5) vCaja: la caja, en su pestana
+  const dentro = id === 'vHoy' || id === 'vBuscar' || id === 'vCat' || id === 'vCaja' || id === 'vMetas' || id === 'vInv' || id === 'vSue';
   ver($('pestanas'), dentro); ver($('cab'), !!S.cfg);
   verPestanas();                                               // Inventario, solo con gerente en la lista, con la clave de gerencia o en modo prueba; la venta, si el aparato vende
   document.querySelectorAll('#pestanas button').forEach(b => b.classList.toggle('activa', b.getAttribute('data-v') === id));
   if (id === 'vBuscar') { llenarFiltros(); pintarRes(); }
   if (id !== 'vHoy' || S.invCam) cerrarCamara();               // la camara de Inventario no se queda abierta al irse a vender
   if (id === 'vInv') pintarInv();
+  document.body.classList.toggle('enSueldos', id === 'vSue');      // (31/12) en Sueldos no se ensenan los avisos de la venta (entrada, caja): solo los rojos
+  if (id === 'vSue') sueAbrir();      // (31/12) Sueldos (gerencia): trae la semana que se mira
   if (id === 'vCat') pintarCat();      // (28/12) como va lo guardado en el aparato
   if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}).then(() => traerSemanaAnt(false)).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla; (27/12) y despues, si alguien la va a ver, la semana pasada
 }
@@ -1836,9 +1840,10 @@ async function iniciar() {
   });
   $('cabMandar').addEventListener('click', () => { if (SOLO_VER) { actualizarVer(true); return; } mandar(true); bajar(true); if (SOLO_INV) { invMandar(true); invConsultar(); } });
   $('bCaja').addEventListener('input', pintarRes); $('bCat').addEventListener('change', pintarRes); $('bProv').addEventListener('change', pintarRes);
-  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (SOLO_VER) { if (v === 'vHoy' || v === 'vCaja' || v === 'vMetas') { verVista(v); pintarTodo(); } return; } if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
+  document.querySelectorAll('#pestanas button').forEach(b => b.addEventListener('click', () => { const v = b.getAttribute('data-v'); if (SOLO_VER) { if (v === 'vHoy' || v === 'vCaja' || v === 'vMetas') { verVista(v); pintarTodo(); } return; } if ((v === 'vHoy' || v === 'vCaja') && !S.vendedora) elegirVendedora(); else if (v === 'vSue' && S.cfg && !invCred()) invEntrar().then(() => { if (invCred()) verVista('vSue'); }); else if (v === 'vInv' && S.cfg && !invCred()) invEntrar(); /* (W3.2) en modo prueba la pestana sale sin clave puesta: entrar la pone */ else { verVista(v); if (v === 'vHoy' || v === 'vCaja') pintarTodo(); if (v === 'vCat') abrirCatalogo(); } }));
   $('catAbrir').addEventListener('click', abrirCatalogo);      // (CAT)
   $('quienGerencia').addEventListener('click', invEntrar);
+  sueIniciar();      // (31/12) Sueldos
   invIniciar();                                             // los botones de Inventario (22/11)
   $('velo').addEventListener('click', e => { if (e.target === $('velo') && !S.guardando) cerrarHoja(); });
   window.addEventListener('online', () => { pintarCabecera(); mandar(); bajar(); invAlVolver(); if (S.espera) preguntarEspera(false); if (S.permiso) pedirPermiso(); });
