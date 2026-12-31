@@ -218,7 +218,7 @@ function abrirCobrar() {
   // (David, 29/12 20:57) VENTA DE OTRA VENDEDORA DE LA MISMA TIENDA: la que atendio a la clienta ('vuelvo mas tarde') y aviso. Hay que tocar el
   // boton y elegirla: sin tocarlo todo queda como siempre. El ticket queda a SU nombre (sus metas y su comision) y en las notas, quien lo
   // cobro. Solo en un ticket nuevo (al que ya existe no se le cambia de quien es) y solo con las de la lista de ESTA tienda.
-  const yo = S.vendedora ? S.vendedora.nombre : '', lista = (S.meta.vendedoras || []).map(v => v[0]), otras = fijo || !yo || PERFIL.sinVentaDe ? [] : lista.filter(n => n !== yo);      // PERFIL.sinVentaDe: un sitio armado sin la opcion
+  const yo = S.vendedora ? S.vendedora.nombre : '', lista = (S.meta.vendedoras || []).filter(v => !N.noComisiona(v[1])).map(v => v[0]), otras = fijo || !yo || PERFIL.sinVentaDe ? [] : lista.filter(n => n !== yo);      // PERFIL.sinVentaDe: un sitio armado sin la opcion
   let ventaDe = '';
   const vdCaja = el('div', { id: 'ventaDe' });
   const vdPintar = paso => {
@@ -495,8 +495,16 @@ function fTurno() {
   // (W3.6) al marcar la SALIDA con la caja de hoy abierta se pregunta: cerrarla antes, o salir sin cerrarla (sigue otra vendedora)
   const salir = async () => {
     const c = cajaHoy();
-    if (!(c.abierta && !c.cerrada)) return marcar('SALIDA');
     const otras = N.sigueEnTurno(N.turnos(S.filas, S.meta.vendedoras || [], hoy(), horaAhora()), nombre);
+    if (!(c.abierta && !c.cerrada)) {
+      // (30/12, CP) con la caja ya cerrada: si despues de contarla se movio efectivo y en esta tablet no queda nadie mas en turno, se ofrece corregir el cierre antes de salir
+      const ca = c.cerrada && !otras.length ? cierreAtrasadoHoy() : null;
+      if (!ca) return marcar('SALIDA');
+      enHojaCon(textoCierreAtrasado(ca) + ' Corrige el cierre antes de salir.', [
+        el('button', { type: 'button', id: 'salirCorregir', text: 'Corregir el cierre', onclick: () => { if (!S.guardando) { cerrarHoja(); cerrarCaja(); } } }),
+        alTocar(el('button', { type: 'button', id: 'salirAsi', text: 'Salir así' }), () => marcar('SALIDA'))]);
+      return;
+    }
     enHojaCon('La caja de hoy sigue abierta. ' + (otras.length ? 'Sigue en turno ' + otras.join(' y ') + '.' : 'En esta tablet no queda nadie más en turno: si hoy ya no se vende, ciérrala antes de salir.'), [
       el('button', { type: 'button', id: 'salirCerrar', text: 'Cerrar la caja', onclick: () => { if (!S.guardando) { cerrarHoja(); cerrarCaja(); } } }),
       alTocar(el('button', { type: 'button', id: 'salirSinCerrar', text: 'Salir sin cerrarla' }), () => marcar('SALIDA'))]);
@@ -523,20 +531,26 @@ function fTurno() {
 async function abrirCaja() {
   if (S.guardando || S.mirandoCaja) return;
   S.mirandoCaja = true;
-  try { if (enRed() && !cajaHoy().abierta) await bajar(false, 8000); } finally { S.mirandoCaja = false; }
+  try { if (enRed() && !cajaHoy().abierta) { await bajar(false, 8000); if (!cajaHoy().abierta) await traerDiaDelFin(); } } finally { S.mirandoCaja = false; }      // (30/12, CP) y el dia del ultimo fin, de todos los aparatos
   const ec = cajaHoy();
   if (ec.abierta) { aviso('La caja de hoy ya está abierta' + (ec.inicio.aqui ? '' : ' (la abrió la otra tablet)') + ': ' + pesos(ec.inicio.monto), 5000); pintarTodo(); return; }
   fCajaInicio();
 }
 function fCajaInicio() {
-  const prop = N.propuestaInicio(S.filas, S.meta.vivo, hoy());
+  // (30/12, CP) con las filas del dia del ultimo fin de los demas aparatos, si se pudieron traer. Si la cuenta fallara por dentro, con lo de
+  // esta tablet; y si tambien fallara, sin propuesta: la caja se abre igual escribiendo con cuanto empieza.
+  let prop = null;
+  try { prop = N.propuestaInicio(filasConDiaDelFin(), S.meta.vivo, hoy()); }
+  catch (e) { try { prop = N.propuestaInicio(S.filas, S.meta.vivo, hoy()); } catch (e2) { prop = null; } }
   const monto = importe('Con cuánto empieza', prop ? prop.monto : ''), nota = textoLibre('Solo si no es lo mismo'), op = operacion({ libre: true });
   monto.id = 'cajaMonto'; nota.id = 'cajaNota';
   hoja('Abrir la caja', [
-    el('p', { class: 'pie', id: 'cajaPropuesta', text: prop ? 'El último fin de caja (' + fechaBonita(prop.dia) + ') fue de ' + pesos(prop.monto) + '. Cuenta el efectivo: si es eso, guarda; si no, escribe lo que hay y una nota.' :
+    el('p', { class: 'pie', id: 'cajaPropuesta', text: prop ? 'El último fin de caja (' + fechaBonita(prop.dia) + ') fue de ' + pesos(prop.fin) +
+      (prop.despues ? ' y después de contarla ' + (prop.despues > 0 ? 'entraron ' : 'salieron ') + pesos(Math.abs(prop.despues)) + ' en efectivo: debe haber ' + pesos(prop.monto) : '') +      // (30/12, CP)
+      '. Cuenta el efectivo: si es eso, guarda; si no, escribe lo que hay y una nota.' :
       'No hay un fin de caja anterior en esta tablet ni en el servidor. Cuenta el efectivo y escribe con cuánto empieza.' }),
     campo('Efectivo al empezar', monto), campo('Nota', nota),
-    acciones('Abrir la caja', () => op(ctx => N.caja(ctx, { tipo: 'INICIO', monto: monto.value, propuesto: prop ? prop.monto : '', notas: nota.value }), r => 'Caja abierta con ' + pesos(r.filas[0].monto)))]);
+    acciones('Abrir la caja', () => op(ctx => N.caja(ctx, { tipo: 'INICIO', monto: monto.value, propuesto: prop ? prop.monto : '', conDespues: !!(prop && prop.despues), notas: nota.value }), r => 'Caja abierta con ' + pesos(r.filas[0].monto)))]);
 }
 async function cerrarCaja() {
   if (S.guardando || S.mirandoCaja) return;
@@ -549,6 +563,7 @@ function fCajaFin() {
   contado.id = 'cajaContado'; nota.id = 'cajaNota';
   let avisado = null;                       // el contado con el que ya se dijo que no cuadra: el segundo toque cierra
   const otra = hayOtraTablet(), dt = S.meta.diaTraido, alDia = !!(dt && dt.dia === hoy() && Date.now() - dt.ms < 120000);
+  const ca = ec.cerrada ? cierreAtrasadoHoy() : null;      // (30/12, CP) al corregir el cierre: lo que se movio en efectivo despues de contar
   const pintar = () => {
     const a = arqueoHoy(contado.value); vaciar(vista);
     const dato = (x, y, fuerte) => vista.appendChild(el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: x }), el('span', { text: y })]));
@@ -563,6 +578,7 @@ function fCajaFin() {
   hoja(ec.cerrada ? 'Corregir el cierre de caja' : 'Cerrar la caja', [
     el('p', { class: 'pie', text: 'Cuenta el efectivo de la caja y escribe lo que hay.' + (ec.cerrada ? ' Ya hay un cierre de las ' + ec.fin.hora.slice(0, 5) + ' con ' + pesos(ec.fin.monto) + ': vale el último.' : '') }),
     !ec.abierta ? el('div', { class: 'franja ambar' }, [el('span', { text: 'Hoy no se abrió la caja: lo que debe haber no cuenta el inicio.' })]) : null,
+    ca ? el('div', { class: 'franja ambar', id: 'cierreAtrasado' }, [el('span', { text: textoCierreAtrasado(ca) })]) : null,
     otra ? el('div', { class: 'franja ' + (alDia ? 'azul' : 'ambar'), id: 'arqueoOtra' }, [el('span', { text: alDia ? 'Con lo de la otra tablet hasta las ' + String(dt.hora || '').slice(11, 16) + '.' :
       'No se pudo traer ahora lo de la otra tablet: lo que debe haber puede no llevar lo suyo. La caja de la tienda la revisa gerencia.' })]) : null,
     otra && alDia && dt.truncada ? el('div', { class: 'franja ambar', id: 'arqueoCortado' }, [el('span', { text: 'Hoy hay más de 400 filas en la tienda y solo se trajeron 400: lo que debe haber puede no llevar todo lo de la otra tablet. La caja de la tienda la revisa gerencia.' })]) : null,
