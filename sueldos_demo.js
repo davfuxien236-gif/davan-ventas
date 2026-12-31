@@ -138,6 +138,26 @@
         return { ok: true };
       }
       if (!W) return { ok: false, error: 'semana' };
+      // LA TABLET: la fila de una vendedora (la de la semana pasada). A quien no esta en los datos de ejemplo se le inventa una semana, para
+      // que cualquier vendedora que se elija en la pagina de pruebas vea un ejemplo (y gerencia la vea en Sueldos con ese nombre)
+      if (op === 'miSueldo' || op === 'miSueldoPagado') {
+        const mv = SN.txt(c.vendedora, 60);
+        if (!mv) return { ok: false, error: 'vendedora' };
+        if (!W.filas[mv]) {
+          if (op !== 'miSueldo') return { ok: false, error: 'vendedora' };
+          const t = SN.txt(c.tienda, 40) || TIENDAS[0];
+          W.filas[mv] = { tiendas: [t], calc: calc({ dias: 3, horas: 24, base: 1200, vendido: 14300, comBase: 14300, comision: 715, total: 1915 }, 'm' + Object.keys(W.filas).length),
+            dias: [1, 2, 6].map((n, i) => ({ dia: SN.masDias(s, n), tienda: t, entrada: '10:00', salida: '18:00', horas: 8, vendido: [4300, 5100, 4900][i], tickets: 5 + i })),
+            caja: { adelantos: [{ dia: SN.masDias(s, 2), hora: '19:40', tienda: t, monto: 200 }], pagos: [] }, ficha: null, pagado: null, registrada: null };
+        }
+        const mf = W.filas[mv];
+        if (op === 'miSueldoPagado') {
+          if (mf.registrada) return { ok: false, error: 'registrada' };
+          mf.pagado = { por: 'vendedora', quien: mv, el: ahora(), monto: SN.r2(Number(c.monto) || 0) };
+        }
+        const out = fila(s, mv); delete out.dias;
+        return { ok: true, fila: out, sabe: ['pagado'] };
+      }
       if (op === 'sueldos') return semana(s);
       if (op === 'sueldosActualizar') {
         // el sistema vuelve a calcular. En la demo, la primera vez, a la que ya estaba aprobada en la semana en curso le entra otro dia de trabajo
@@ -173,5 +193,5 @@
              // para las simulaciones: otra persona de gerencia guarda la ficha mientras este aparato la tiene abierta
              otraGuarda: (s, v) => { const f = E.semanas[s].filas[v], b = SN.borradorDe(SN.limpiaFila(fila(s, v))); f.ficha = Object.assign(b, { version: (f.ficha ? f.ficha.version : 0) + 1, nota: 'La guardó otra persona.', por: 'Otra gerente de ejemplo', el: ahora() }); } };
   }
-  return { crear, OPS: ['sueldos', 'sueldosGuardar', 'sueldosQuitar', 'sueldosPagada', 'sueldosDeuda', 'sueldosActualizar'] };
+  return { crear, OPS: ['sueldos', 'sueldosGuardar', 'sueldosQuitar', 'sueldosPagada', 'sueldosDeuda', 'sueldosActualizar', 'miSueldo', 'miSueldoPagado'] };
 });

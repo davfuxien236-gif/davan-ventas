@@ -30,6 +30,7 @@ function sueDemo() {
 }
 async function sueLlamar(op, cuerpo) {
   const D = sueD();
+  if (op !== 'sueldos') S.mi = null;      // gerencia cambia algo: lo que la tablet tenia traido de «Mi sueldo» ya no vale
   if (D.enDemo) {
     const r = JSON.parse(JSON.stringify(sueDemo().procesar(op, cuerpo)));
     try { localStorage.setItem(SUE_LS, JSON.stringify(D.demo.estado())); } catch (e) {}      // lo que se juega en la demo se conserva en este aparato (si deja)
@@ -74,7 +75,11 @@ async function sueTraer(fuerza, rehacer) {
   if (D.ficha && D.semana === s && !D.error) sueFichaAlDia();
   pintarSue();
 }
-function sueAbrir() { const D = sueD(); if (!D.ficha) sueTraer(!D.sem[D.semana] || !!D.error, false); else pintarSue(); }
+function sueAbrir() {
+  const D = sueD();
+  if (D.viejo) { D.viejo = false; Object.keys(D.sem).forEach(k => { if (k !== D.semana) delete D.sem[k]; }); sueTraer(true, false); return; }      // la tablet cambio algo (ejemplo): se lee otra vez
+  if (!D.ficha) sueTraer(!D.sem[D.semana] || !!D.error, false); else pintarSue();
+}
 function sueSemana(n) {
   const D = sueD(), s = SN.masDias(D.semana, n * 7);
   if (D.cargando || s > SN.lunesDe(hoy()) || (D.desde && s < D.desde)) return;
@@ -366,13 +371,10 @@ async function suePagada(f) {
   if (r && r.ok) { aviso(f.pagado ? 'Se quitó la marca de pagada.' : 'Ficha de ' + f.vendedora + ' marcada como pagada.', 5000); sueAbrirFicha(f.vendedora); }
   else { sueFichaAviso(sueError(r)); sueFichaVivo(); }
 }
-// (David, 30/12 22:26: 'esta definicion de su salario ... lo tienen que ver las chicas en su hoja de ventas') como queda para ella, con lo que hay en la ficha ahora
-function sueVistaElla(f) {
-  const X = sueD().ficha, r = SN.revisa(f, X.b);
-  const conBorrador = SN.seCambia(f) && (SN.tocado(f, X.b) || !!f.ficha);
-  const v = SN.loQueVe(conBorrador ? Object.assign({}, f, { ficha: Object.assign({ version: 0, por: '', el: '' }, r.b) }) : f);
+// LO QUE VE ELLA DE SU SEMANA, renglon por renglon (v: lo que da SueldosN.loQueVe). Lo usan la vista previa de gerencia y la tarjeta de la tablet.
+function sueRenglonesElla(v, idDe) {
   const dato = (etq, m, fuerte) => el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: etq }), el('span', { text: m })]);
-  const n = [el('p', { class: 'pie', id: 'sueVistaDe', text: v.origen === 'gerencia' ? 'Definido por gerencia.' : 'Calculado por el sistema (gerencia todavía no lo define).' })];
+  const n = [el('p', { class: 'pie', id: idDe, text: v.origen === 'gerencia' ? 'Definido por gerencia.' : 'Calculado por el sistema (gerencia todavía no lo define).' })];
   v.renglones.forEach(q => n.push(dato(q.etq, (q.monto < 0 ? '−' : '') + pesos(Math.abs(q.monto)))));
   n.push(dato('Tu semana', pesos(v.total), true));
   v.abonos.forEach(a => n.push(dato('Abono a ' + a.concepto + ' (te quedan ' + pesos(a.queda) + ')', '−' + pesos(a.monto))));
@@ -381,6 +383,14 @@ function sueVistaElla(f) {
   if (v.abonos.length || v.adelantos > 0) n.push(dato('Te toca recibir', pesos(v.porPagar), true));
   v.pagos.forEach(p => n.push(dato(p.forma === 'caja' ? 'Retiraste de la caja' : 'Te pagaron · ' + SN.FORMAS[p.forma].toLowerCase(), pesos(p.monto))));
   if (v.pagos.length) n.push(dato(v.deMas > 0 ? 'Te llevaste de más' : 'Falta', pesos(v.deMas > 0 ? v.deMas : v.falta), true));
+  return n;
+}
+// (David, 30/12 22:26: 'esta definicion de su salario ... lo tienen que ver las chicas en su hoja de ventas') como queda para ella, con lo que hay en la ficha ahora
+function sueVistaElla(f) {
+  const X = sueD().ficha, r = SN.revisa(f, X.b);
+  const conBorrador = SN.seCambia(f) && (SN.tocado(f, X.b) || !!f.ficha);
+  const v = SN.loQueVe(conBorrador ? Object.assign({}, f, { ficha: Object.assign({ version: 0, por: '', el: '' }, r.b) }) : f);
+  const n = sueRenglonesElla(v, 'sueVistaDe');
   n.push(el('div', { class: 'acciones' }, [el('button', { type: 'button', class: 'primario', id: 'hojaHacer', text: 'Cerrar', onclick: cerrarHoja })]));
   hoja('Así lo ve ' + f.vendedora, [el('div', { id: 'sueVistaCaja' }, n)]);
 }
@@ -397,6 +407,104 @@ function sueNuevaDeuda(f) {
       if (!r || !r.ok) { enHoja(sueError(r)); return; }
       cerrarHoja(); aviso('Deuda dada de alta.', 4000); sueTraer(true, false);
     } })])]);
+}
+// ------------------------------------------------------------------------------------ LO QUE VE LA VENDEDORA EN LA TABLET («Mi sueldo»)
+// (David, 30/12 22:26 y 22:31) En Metas, la vendedora elegida ve su sueldo de la SEMANA PASADA: lo que definio gerencia o, si nadie lo toco,
+// lo calculado. Y puede decir «Ya me pagaron»: se le pregunta al marcar su entrada (cada dia, hasta que lo diga), al anotar su propio
+// «Pago de sueldo» y con el boton de Metas. Vale como aviso, no como firma (en la tablet cualquiera elige a cualquiera).
+// Lo trae la operacion 'miSueldo' (la FILA de sueldos de esa vendedora); 'miSueldoPagado' pone la marca. Un servidor que no las conoce
+// contesta 'op': no se le pregunta mas en esta sesion y Metas sigue como antes. No se guarda en el aparato: vive en la memoria de la pagina.
+const MI_CADA_MS = 10 * 60000;
+// CON LOS DATOS DE EJEMPLO (pagina de PRUEBAS) la pregunta sola -al marcar la entrada o al anotar su pago- esta APAGADA hasta que se
+// enciende en ese aparato (boton en la tarjeta de Metas): asi no estorba a quien esta probando otra cosa. Con un servidor de verdad, siempre.
+const MI_LS = 'davan-misueldo-pregunta-ejemplo';
+const miDemoPregunta = () => { try { return localStorage.getItem(MI_LS) === '1'; } catch (e) { return false; } };
+async function miLlamar(op, cuerpo) {
+  if (S.miDemo) {
+    const D = sueD(), r = JSON.parse(JSON.stringify(sueDemo().procesar(op, Object.assign({ tienda: S.cfg.tienda }, cuerpo))));
+    try { localStorage.setItem(SUE_LS, JSON.stringify(D.demo.estado())); } catch (e) {}
+    D.viejo = true;      // lo que cambia aqui lo ve Sueldos (gerencia) al abrirse otra vez
+    await new Promise(ok => setTimeout(ok, 120));
+    r.demo = true; return r;
+  }
+  let r = null;
+  try { r = await llamar(op, cuerpo, 8000); } catch (e) { return { ok: false, error: 'red' }; }
+  if (r && r.error === 'op' && !PERFIL.servidor && sueDemo()) { S.miDemo = true; return miLlamar(op, cuerpo); }      // solo en PRUEBAS: datos de ejemplo
+  return r || { ok: false, error: 'red' };
+}
+function miRecibe(v, s, r) {
+  const f = r.fila ? SN.limpiaFila(r.fila) : null;
+  if (f && N.nombreLlano(f.vendedora) !== N.nombreLlano(v)) return;      // no es la que se pidio: no se usa
+  S.mi = { vendedora: v, semana: s, fila: f, sabe: (Array.isArray(r.sabe) ? r.sabe : []).slice(0, 10).map(x => SN.txt(x, 20)), demo: r.demo === true, ms: Date.now() };
+}
+// la de la vendedora elegida, de la semana pasada. Con lo traido hace menos de 10 minutos no se pide otra vez (fuerza: si).
+async function miSueldoTraer(fuerza) {
+  if (SOLO_VER || SOLO_INV || !S.vendedora || !S.cfg || S.miNo || !enRed()) return null;
+  const v = S.vendedora.nombre, s = lunesAnt(), de = m => !!m && m.vendedora === v && m.semana === s;
+  if ((!fuerza && de(S.mi) && Date.now() - S.mi.ms < MI_CADA_MS) || S.miTrayendo) return de(S.mi) ? S.mi : null;
+  S.miTrayendo = true;
+  let r = null;
+  try { r = await miLlamar('miSueldo', { vendedora: v, semana: s }); } finally { S.miTrayendo = false; }
+  if (r && r.ok) miRecibe(v, s, r);
+  else if (r && r.error === 'op') S.miNo = true;      // este servidor todavia no sabe: no se le pregunta mas
+  if (vistaAbierta('vMetas')) pintarMetas();
+  return de(S.mi) ? S.mi : null;
+}
+// lo que hay para ensenar en Metas: '' (nada: Metas como antes), 'demo' (datos de ejemplo: ademas de lo de antes) o 'servidor' (en lugar de lo de antes)
+function miSueldoHay() {
+  const v = S.vendedora, m = S.mi;
+  return SOLO_VER || SOLO_INV || !v || !m || m.vendedora !== v.nombre || m.semana !== lunesAnt() ? '' : m.demo ? 'demo' : 'servidor';
+}
+const miPuedeDecir = m => !!m.fila && !m.fila.pagado && !m.fila.registrada && m.sabe.indexOf('pagado') >= 0 && SN.cuenta(m.fila).porPagar > 0;
+function miSueldoPinta(c) {
+  const m = S.mi;
+  if (!miSueldoHay()) return;
+  const hs = [el('div', { class: 'pie', id: 'miSueldoTit', text: 'Tu sueldo de la semana pasada (' + SN.rango(m.semana) + ')' + (m.demo ? ' · EJEMPLO: datos inventados' : '') })];
+  if (!m.fila) hs.push(el('div', { class: 'pie', id: 'miSueldoNada', text: 'No hay sueldo tuyo en esa semana.' }));
+  else {
+    sueRenglonesElla(SN.loQueVe(m.fila), 'miSueldoDe').forEach(e => hs.push(e));
+    const p = m.fila.pagado;
+    if (p) hs.push(el('div', { class: 'pie', id: 'miSueldoPagado', text: 'Pagado: lo ' + (p.por === 'vendedora' ? 'dijiste tú' : 'marcó gerencia') + (p.el ? ' el ' + sueAl(p.el) : '') + (p.monto ? ' (' + pesos(p.monto) + ')' : '') + '.' }));
+    else if (miPuedeDecir(m)) hs.push(el('div', { class: 'acciones' }, [el('button', { type: 'button', id: 'miYaPagaron', text: 'Ya me pagaron…', onclick: () => miSueldoPregunta('boton') })]));
+  }
+  if (m.demo) {
+    const on = miDemoPregunta();
+    hs.push(el('div', { class: 'pie', id: 'miDemoPreg', style: 'margin-top:10px' }, [
+      'En el ejemplo, la pregunta «¿Ya te pagaron?» al marcar la entrada o al anotar tu pago de sueldo está ' + (on ? 'ENCENDIDA' : 'apagada') + ' en este aparato. ',
+      el('button', { type: 'button', class: 'enlace', id: on ? 'miDemoApaga' : 'miDemoEnciende', text: on ? 'Apagarla' : 'Encenderla', onclick: () => { try { if (on) localStorage.removeItem(MI_LS); else localStorage.setItem(MI_LS, '1'); } catch (e) {} pintarMetas(); } })]));
+  }
+  c.appendChild(el('div', { class: 'porvend semana', id: 'miSueldo' }, hs));
+}
+// «¿Ya te pagaron?» porque: 'entrada' (acaba de marcar su entrada), 'pago' (acaba de anotar su pago de sueldo) o 'boton' (lo pide ella en Metas)
+async function miSueldoPregunta(porque) {
+  if (porque !== 'boton' && S.miDemo && !miDemoPregunta()) return;      // con los datos de ejemplo, la pregunta sola esta apagada hasta encenderla
+  const m = await miSueldoTraer(porque !== 'boton');
+  if (!m || !miPuedeDecir(m) || !S.vendedora || S.vendedora.nombre !== m.vendedora) return;
+  if (porque !== 'boton' && m.demo && !miDemoPregunta()) return;
+  if (!$('velo').classList.contains('oculto')) return;      // hay otra hoja delante (esta vendiendo): no se le quita; se le preguntara otra vez
+  const x = SN.loQueVe(m.fila), dato = (etq, t, fuerte) => el('div', { class: 'dato2' + (fuerte ? ' fuerte' : '') }, [el('span', { text: etq }), el('span', { text: t })]);
+  const n = [el('p', { class: 'pie', id: 'miPregDe', text: (m.demo ? 'EJEMPLO (datos inventados). ' : '') + m.vendedora + ', tu semana ' + SN.rango(m.semana) + (x.origen === 'gerencia' ? ', definida por gerencia:' : ', como la calcula el sistema:') }), dato('Tu semana', pesos(x.total))];
+  x.abonos.forEach(a => n.push(dato('Abono a ' + a.concepto, '−' + pesos(a.monto))));
+  if (x.adelantos > 0) n.push(dato('Adelantos que ya tomaste', '−' + pesos(x.adelantos)));
+  n.push(dato('Te tocaba recibir', pesos(x.porPagar), true));
+  n.push(el('p', { class: 'pie', text: porque === 'pago' ? 'Acabas de anotar tu pago de sueldo. ¿Con eso ya te pagaron completa esa semana (en efectivo, por transferencia o las dos)?' : '¿Ya te la pagaron completa (en efectivo, por transferencia o las dos)?' }));
+  n.push(el('div', { class: 'acciones' }, [el('button', { type: 'button', id: 'miTodaviaNo', text: 'Todavía no', onclick: cerrarHoja }),
+    alTocar(el('button', { type: 'button', class: 'primario', id: 'hojaHacer', text: 'Ya me pagaron' }), async () => {
+      const r = await miLlamar('miSueldoPagado', { vendedora: m.vendedora, semana: m.semana, monto: x.porPagar });
+      if (!r || !r.ok) { enHoja(r && r.error === 'red' ? 'No hubo conexión: no se anotó. Inténtalo otra vez.' : 'El servidor no lo anotó (' + SN.txt(r && r.error, 30) + ').'); return; }
+      miRecibe(m.vendedora, m.semana, Object.assign({ sabe: m.sabe }, r));
+      cerrarHoja(); aviso('Anotado: ya te pagaron la semana pasada.', 5000);
+      if (vistaAbierta('vMetas')) pintarMetas();
+    })]));
+  hoja('¿Ya te pagaron?', n);
+}
+// despues de guardar algo en la tablet: si fue SU entrada o SU pago de sueldo, se le pregunta
+function miSueldoTras(r) {
+  if (SOLO_VER || SOLO_INV || !S.vendedora || S.miNo || !r || !Array.isArray(r.filas)) return;
+  const yo = N.nombreLlano(String(S.vendedora.nombre));
+  const entrada = r.filas.some(f => f.clase === 'TURNO' && f.tipo === 'ENTRADA');
+  const pago = r.filas.some(f => { if (f.clase !== 'EFECTIVO' || f.tipo !== 'Salida') return false; const c = N.claseSalida(f.notas); return c.que === 'Pago de sueldo' && N.nombreLlano(String(c.quien)) === yo; });
+  if (entrada || pago) setTimeout(() => { miSueldoPregunta(pago ? 'pago' : 'entrada').catch(() => {}); }, 600);
 }
 function sueIniciar() {
   $('sueAntes').addEventListener('click', () => sueSemana(-1));

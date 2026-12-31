@@ -1364,7 +1364,11 @@ function pintarMetas() {
   if (sv.faltan.length) hs.push(el('div', { class: 'pie', id: 'verSemanaFalta', text: (trayendoEsa ? 'Trayendo ' : !enRed() ? 'Sin red: falta traer ' : 'Falta traer ') + sv.faltan.length + (sv.faltan.length === 1 ? ' día' : ' días') + (pas ? ' de la semana pasada' : ' de la semana') + ': lo de arriba es solo una parte.' }));
   if (sv.truncada) hs.push(el('div', { class: 'pie', text: 'Algún día de la semana tiene más de 400 filas: puede faltar algo.' }));
   c.appendChild(el('div', { class: 'porvend semana', id: 'verSemana' }, hs));
-  if (!SOLO_VER && !SOLO_INV) pintarMiSemanaPasada(c, { metas, tope, ct, colec });      // (27/12) en la tienda, debajo: la semana pasada SOLO de la vendedora elegida
+  if (!SOLO_VER && !SOLO_INV) {      // (27/12) en la tienda, debajo: la semana pasada SOLO de la vendedora elegida
+    const mi = miSueldoHay();      // (31/12) su sueldo como lo da el servidor (definido por gerencia o calculado): en lugar de la cuenta aproximada
+    if (mi !== 'servidor') pintarMiSemanaPasada(c, { metas, tope, ct, colec });
+    if (mi) miSueldoPinta(c);
+  }
   const ocupado = !!(S.metasTrayendo || S.actualizando || (S.semana && S.semana.trayendo) || (S.semanaAnt && S.semanaAnt.trayendo));
   const ds = (pas ? diasSemanaAnt().map(diaTraidoAnt) : diasSemanaVer().map(diaTraidoVer)).filter(Boolean);
   c.appendChild(el('div', { class: 'al' }, [
@@ -1544,7 +1548,7 @@ function verVista(id) {
   document.body.classList.toggle('enSueldos', id === 'vSue');      // (31/12) en Sueldos no se ensenan los avisos de la venta (entrada, caja): solo los rojos
   if (id === 'vSue') sueAbrir();      // (31/12) Sueldos (gerencia): trae la semana que se mira
   if (id === 'vCat') pintarCat();      // (28/12) como va lo guardado en el aparato
-  if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}).then(() => traerSemanaAnt(false)).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla; (27/12) y despues, si alguien la va a ver, la semana pasada
+  if (id === 'vMetas') { pintarMetas(); traerSemana(false).catch(() => {}).then(() => traerSemanaAnt(false)).catch(() => {}); miSueldoTraer(false).catch(() => {}); }      // (22/12) los dias anteriores de la semana se piden al abrirla; (27/12) y despues, si alguien la va a ver, la semana pasada
 }
 
 // --------------------------------------------------------------------------------------------------- camara y QR
