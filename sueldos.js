@@ -268,7 +268,12 @@ function pintarSueFicha() {
   f.caja.pagos.forEach(m => pg.appendChild(el('div', { class: 'dato2' }, [el('span', { text: 'Retiro de caja · ' + (m.dia ? fechaBonita(m.dia) : '') + (m.tienda ? ' · ' + m.tienda : '') }), el('span', { text: pesos(m.monto) })])));
   b.pagos.forEach(p => pg.appendChild(sueLinea(X, p, b.pagos, fijo, true)));
   if (!f.caja.pagos.length && !b.pagos.length) pg.appendChild(el('div', { class: 'pie', text: 'Todavía no hay pagos. Lo que retire de la caja con «Pago de sueldo» aparece aquí solo.' }));
-  pg.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, Object.keys(SN.FORMAS).map(k => mas('+ ' + SN.FORMAS[k], 'sueMasPago_' + k, () => { b.pagos.push({ id: sueId('p'), forma: k, monto: '', nota: '' }); pintarSueFicha(); sueFoco(k); }))));
+  pg.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, Object.keys(SN.FORMAS).map(k => mas('+ ' + SN.FORMAS[k], 'sueMasPago_' + k, () => {
+    // (David, 1/1 01:07: 'al seleccionar metodo de pago debe arrojar el total por default y ya uno corrige si se quiere') el importe ya viene
+    // con LO QUE FALTA POR PAGAR en ese momento (con la primera forma, todo; con la segunda, el resto) y queda seleccionado para corregirlo
+    const resto = SN.cuenta(f, b).falta;
+    b.pagos.push({ id: sueId('p'), forma: k, monto: resto > 0 ? resto : '', nota: '' }); pintarSueFicha(); sueFoco(k, true);
+  }))));
   pg.appendChild(tot('Falta', 'sueT_falta'));
   caja.appendChild(pg);
   // nota y dias
@@ -286,7 +291,14 @@ function pintarSueFicha() {
     sabe('pagada') ? el('button', { type: 'button', id: 'suePagada', text: f.pagado ? 'Quitar la marca de pagada' : 'Marcar como pagada', onclick: () => suePagada(f) }) : null]));
   sueFichaVivo();
 }
-function sueFoco(que) { const l = $('sueFicha').querySelectorAll('.sueLinea'); for (let i = l.length - 1; i >= 0; i--) { const c = l[i].querySelector('.chipE'); if (c && (c.textContent === SN.TIPOS[que] || c.textContent === SN.FORMAS[que])) { const t = l[i].querySelector('input'); if (t) t.focus(); return; } } }
+// el cursor, al renglon recien anadido: a su texto o (alImporte) a su importe, que queda seleccionado para escribir encima
+function sueFoco(que, alImporte) {
+  const l = $('sueFicha').querySelectorAll('.sueLinea');
+  for (let i = l.length - 1; i >= 0; i--) {
+    const c = l[i].querySelector('.chipE');
+    if (c && (c.textContent === SN.TIPOS[que] || c.textContent === SN.FORMAS[que])) { const t = l[i].querySelector(alImporte ? 'input.monto' : 'input'); if (t) { t.focus(); if (alImporte && t.select) t.select(); } return; }
+  }
+}
 function sueFichaAviso(t) { const a = $('sueFichaAviso'); if (!a) return; vaciar(a); if (t) { a.appendChild(el('div', { class: 'franja roja', role: 'alert' }, [el('span', { text: t })])); a.scrollIntoView({ block: 'nearest' }); } }
 // lo que cambia mientras se escribe: los importes que salen de otros, los avisos de cada casilla, los totales y los botones. Las casillas no se rehacen.
 function sueFichaVivo() {
