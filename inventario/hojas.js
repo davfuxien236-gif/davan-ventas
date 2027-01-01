@@ -106,6 +106,7 @@ function operacion(opc) {
     if (antesDePintar) antesDePintar(r);
     aviso(typeof textoOk === 'function' ? textoOk(r) : textoOk, 4500);
     pintarTodo(); mandar();
+    try { miSueldoTras(r); } catch (e) {}      // (31/12) si fue su entrada o su pago de sueldo: «¿ya te pagaron la semana pasada?»
     return true;
   };
 }

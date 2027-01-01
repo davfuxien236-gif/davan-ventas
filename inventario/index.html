@@ -200,8 +200,9 @@
   body.soloVer #cabVend:empty { display:none; }
   body.soloVer #hoyLista .marca { display:none; }
   body.soloVer .perfil { background:#1d4f7a; }
-  /* (INV) LA PAGINA DE INVENTARIO DE GERENCIA (body.soloInv): solo Inventario; sin la barra de pestanas (no hay otra a la que ir) */
-  body.soloInv nav { display:none !important; }
+  /* (INV) LA PAGINA DE INVENTARIO DE GERENCIA (body.soloInv): solo Inventario, sin la barra de pestanas (no hay otra a la que ir); (1/1) si el
+     servidor dice que su gerente ve sueldos (body.conSue), la barra sale con sus dos pestanas: Inventario y Sueldos */
+  body.soloInv:not(.conSue) nav { display:none !important; }
   body.soloInv .perfil { background:#5a3b6b; }
   body.soloInv #cabVend { pointer-events:none; background:none; border-color:transparent; padding-left:0; padding-right:0; font-size:17px; }
   /* (David, 21/12) en la supervision: los codigos de cada ticket y la marca de lo vendido sin codigo */
@@ -239,6 +240,67 @@
   #hoyTitulo.otro, #cajaTitulo.otro { color:var(--ambar); }
   #verCab .version { margin-top:8px; font-size:12.5px; }
   @media (max-width:430px) { #verCab .num b { font-size:20px; } }
+  /* (31/12; David 30/12 22:19) SUELDOS (gerencia): la semana y la ficha de cada vendedora */
+  body.enSueldos #franjas .franja:not(.roja), body.enResumen #franjas .franja:not(.roja) { display:none; }
+  /* (1/1) EL RESUMEN DE VENTAS (gerencia) */
+  #rvTodas, #rvDias { margin:10px 0; }
+  #rvPer { flex-wrap:nowrap; gap:6px; }
+  #rvPer button { flex:1 1 auto; padding:8px 6px; white-space:nowrap; min-width:0; }
+  #vRes .rvCual { display:flex; justify-content:space-between; gap:10px; align-items:baseline; flex-wrap:wrap; }
+  .rvGrande { font-size:34px; font-weight:780; letter-spacing:-.01em; font-variant-numeric:tabular-nums; margin:4px 0 2px; overflow-wrap:anywhere; }
+  .rvComp { font-size:14px; font-weight:600; margin:6px 0; color:var(--suave); }
+  .rvComp.sube { color:var(--verde); } .rvComp.baja { color:var(--rojo); }
+  #rvTiendas { list-style:none; margin:0; padding:0; }
+  #rvTiendas li { margin-bottom:8px; }
+  #rvTiendas .arriba { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+  #rvTiendas .arriba b { font-size:18px; min-width:0; overflow-wrap:anywhere; }
+  #rvTiendas .m { font-size:20px; font-weight:750; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #rvTiendas .barra { height:6px; border-radius:3px; background:var(--verde2); margin:8px 0 6px; overflow:hidden; }
+  #rvTiendas .barra i { display:block; height:100%; background:var(--verde); border-radius:3px; }
+  #vRes .falta { color:var(--ambar); }
+  .rvTablaCaja { overflow-x:auto; margin-top:8px; }
+  .rvTabla { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  .rvTabla th { text-align:right; font-weight:600; color:var(--suave); font-size:12px; padding:4px 0 6px 8px; border-bottom:1px solid var(--linea); overflow-wrap:anywhere; }
+  .rvTabla th:first-child, .rvTabla td:first-child { text-align:left; padding-left:0; white-space:nowrap; }
+  .rvTabla td { text-align:right; padding:6px 0 6px 8px; border-bottom:1px dashed var(--linea); white-space:nowrap; }
+  .rvTabla td.tot { font-weight:700; } .rvTabla td.falta { color:var(--suave); }
+  #rvPie > div { margin-top:6px; } #rvPie .rvDemo { color:var(--azul); font-weight:600; }
+  #sueNav { display:flex; align-items:center; gap:10px; margin:4px 0 10px; }
+  #sueNav button { min-width:52px; font-size:22px; padding:6px 12px; }
+  #sueNav .cual { flex:1; text-align:center; min-width:0; }
+  #sueNav .cual b { display:block; font-size:18px; }
+  #sueResumen, #suePend { margin:10px 0; }
+  #sueLista li { margin-bottom:8px; }
+  #sueLista button { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; width:100%; text-align:left; font-weight:500; align-items:baseline; padding:12px 14px; }
+  #sueLista .quien b { font-size:18px; margin-right:8px; overflow-wrap:anywhere; }
+  #sueLista .quien small { color:var(--suave); font-size:14px; }
+  #sueLista .m { font-size:20px; font-weight:750; font-variant-numeric:tabular-nums; }
+  #sueLista .abajo { grid-column:1 / -1; font-size:14px; color:var(--suave); display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; }
+  #sueFicha .tarjeta { margin-bottom:12px; }
+  #sueFicha h2 { margin-top:0; }
+  #sueFicha > .barra { margin-bottom:10px; }
+  .sueCab .quien { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:4px; }
+  .sueCab .quien b { font-size:22px; overflow-wrap:anywhere; }
+  .sueGrupo { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:0 10px; padding-bottom:6px; margin-bottom:6px; border-bottom:1px dashed var(--linea); }
+  .sueDato { min-width:0; }
+  .sueDato input { font-variant-numeric:tabular-nums; }
+  .sueDato .pista { display:block; min-height:18px; font-size:13px; color:var(--suave); margin-top:3px; overflow-wrap:anywhere; }
+  #sueFicha input.cambiado { border-color:var(--azul); background:var(--azul2); }
+  #sueFicha input.mal { border-color:var(--rojo); background:var(--rojo2); }
+  button.enlace { min-height:0; padding:0; border:none; background:none; color:var(--azul); text-decoration:underline; font-weight:600; font-size:13px; }
+  button.chico { min-height:40px; font-size:14px; font-weight:550; margin-top:6px; }
+  .sueLinea { display:grid; grid-template-columns:auto minmax(0,1fr) 110px 46px; gap:8px; align-items:center; margin-top:8px; }
+  .sueLinea input { min-width:0; }
+  .sueLinea .quitar { min-height:46px; padding:0; font-size:22px; color:var(--rojo); }
+  #sueFicha .total { font-size:24px; margin:12px 0 0; padding-top:10px; border-top:1px solid var(--linea); }
+  #sueFicha .total.demas span:last-child { color:var(--rojo); }
+  #sueFicha textarea { width:100%; font-family:var(--letra); font-size:inherit; padding:11px 12px; border:1px solid var(--linea); border-radius:10px; background:var(--campo); }
+  #sueDias { margin-top:10px; }
+  #sueDias summary { cursor:pointer; color:var(--suave); padding:6px 0; }
+  .sueAcc { margin-top:10px; }
+  @media (max-width:430px) { body nav.muchas button { font-size:10.5px; letter-spacing:-.03em; } body nav.ocho { gap:2px; } body nav.ocho button { font-size:9.5px; letter-spacing:-.04em; padding-left:1px; padding-right:1px; } }      /* siete pestanas (solo en PRUEBAS, con gerencia) */
+  @media (max-width:560px) { .sueGrupo { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .sueGrupo .sueDato:nth-child(3) { grid-column:1 / -1; }
+    .sueLinea { grid-template-columns:minmax(0,1fr) 100px 46px; } .sueLinea .chipE { grid-column:1 / -1; justify-self:start; } .sueAcc { flex-wrap:wrap; } .sueAcc button { flex:1 1 100%; } }
 </style>
 </head>
 <body>
@@ -383,6 +445,31 @@
       </div>
     </div>
   </section>
+  <section id="vSue" class="oculto">
+    <div id="sueFranjas"></div>
+    <div id="sueSemana">
+      <div id="sueNav">
+        <button id="sueAntes" type="button" aria-label="Semana anterior">‹</button>
+        <div class="cual"><b id="sueRango"></b><span class="pie" id="sueCual"></span></div>
+        <button id="sueDespues" type="button" aria-label="Semana siguiente">›</button>
+      </div>
+      <div id="sueTiendas" class="chips"></div>
+      <div class="tarjeta oculto" id="sueResumen"></div>
+      <ul id="sueLista"></ul>
+      <div class="tarjeta oculto" id="suePend"></div>
+      <div class="acciones"><button id="sueActualizar" type="button">Actualizar</button></div>
+      <div class="pie" id="suePie" style="margin-top:10px"></div>
+    </div>
+    <div id="sueFicha" class="oculto"></div>
+  </section>
+  <section id="vRes" class="oculto">
+    <div id="rvPer" class="chips"></div>
+    <div class="tarjeta" id="rvTodas"></div>
+    <ul id="rvTiendas"></ul>
+    <div class="tarjeta oculto" id="rvDias"></div>
+    <div class="acciones"><button id="rvActualizar" type="button">Actualizar</button></div>
+    <div class="pie" id="rvPie" style="margin-top:10px"></div>
+  </section>
 </main>
 
 <nav id="pestanas" class="oculto">
@@ -392,6 +479,8 @@
   <button data-v="vCaja" id="pesCaja" type="button">Caja</button>
   <button data-v="vMetas" id="pesMetas" type="button">Metas</button>
   <button data-v="vInv" id="pesInv" class="oculto" type="button">Inventario</button>
+  <button data-v="vSue" id="pesSue" class="oculto" type="button">Sueldos</button>
+  <button data-v="vRes" id="pesRes" class="oculto" type="button">Resumen</button>
 </nav>
 
 <div id="velo" class="oculto"><div id="hoja" role="dialog" aria-modal="true"></div></div>
@@ -405,5 +494,9 @@
 <script src="./app.js"></script>
 <script src="./hojas.js"></script>
 <script src="./inventario.js"></script>
+<script src="./sueldos_n.js"></script>
+<script src="./sueldos.js"></script>
+<script src="./resumen_n.js"></script>
+<script src="./resumen.js"></script>
 </body>
 </html>

@@ -158,6 +158,10 @@
     });
     return out;
   }
+  /* (SUELDOS, 1/1) En modo lista, 'alta' y 'bajar' pueden decir de que tiendas ve los SUELDOS el gerente de este aparato ('sueldosTiendas':
+     nombres; lo escribe David en su lista). Es dato, como 'verTiendas': null = la respuesta no lo dice (se deja lo que hubiera); [] = lo
+     dice y no ve ninguna. Con eso la pagina de Inventario ensena o no su pestana Sueldos; quien entra de verdad lo decide el servidor. */
+  function sueldosTiendasDe(r) { return r && typeof r === 'object' && Array.isArray(r.sueldosTiendas) ? verTiendasDe({ verTiendas: r.sueldosTiendas }) : null; }
   function listaDe(r) {
     if (!r || typeof r !== 'object' || r.ok !== true || r.lista !== true) return null;
     return { venta: r.venta !== false, gerente: txt(r.gerente).trim() };
@@ -1794,7 +1798,7 @@
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
     pagoAprox: pagoAprox, colectivaHecha: colectivaHecha,      /* (22/12) */
-    verTiendasDe: verTiendasDe, sufijoTienda: sufijoTienda, tiendasParaVer: tiendasParaVer,      /* (SUP, 24/12) */
+    verTiendasDe: verTiendasDe, sueldosTiendasDe: sueldosTiendasDe, sufijoTienda: sufijoTienda, tiendasParaVer: tiendasParaVer,      /* (SUP, 24/12) */
     comisionTickets: comisionTickets,      /* (David, 24/12) */
     horasGDe: horasGDe,      /* (HG, 25/12) */
     nombreLlano: nombreLlano,
