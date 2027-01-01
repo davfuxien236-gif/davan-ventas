@@ -200,8 +200,9 @@
   body.soloVer #cabVend:empty { display:none; }
   body.soloVer #hoyLista .marca { display:none; }
   body.soloVer .perfil { background:#1d4f7a; }
-  /* (INV) LA PAGINA DE INVENTARIO DE GERENCIA (body.soloInv): solo Inventario; sin la barra de pestanas (no hay otra a la que ir) */
-  body.soloInv nav { display:none !important; }
+  /* (INV) LA PAGINA DE INVENTARIO DE GERENCIA (body.soloInv): solo Inventario, sin la barra de pestanas (no hay otra a la que ir); (1/1) si el
+     servidor dice que su gerente ve sueldos (body.conSue), la barra sale con sus dos pestanas: Inventario y Sueldos */
+  body.soloInv:not(.conSue) nav { display:none !important; }
   body.soloInv .perfil { background:#5a3b6b; }
   body.soloInv #cabVend { pointer-events:none; background:none; border-color:transparent; padding-left:0; padding-right:0; font-size:17px; }
   /* (David, 21/12) en la supervision: los codigos de cada ticket y la marca de lo vendido sin codigo */

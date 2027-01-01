@@ -10,8 +10,15 @@
 const SN = window.SueldosN;
 const SUE_LS = 'davan-sueldos-demo', SUE_COLOR = { calculada: 'gris', definida: 'azul', pagada: 'verde', registrada: 'gris' };
 const sueD = () => (S.sue || (S.sue = { semana: SN.lunesDe(hoy()), tienda: '', sem: {}, cargando: false, error: '', enDemo: false, demo: null, ficha: null, desde: '', ultima: '' }));
-// se ofrece: en su pagina propia (PERFIL.sue) o en la de PRUEBAS; nunca en la pantalla de la tienda ni en la de supervision; y solo a gerencia
-function sueSePuede() { return !SOLO_VER && (!!PERFIL.sue || !PERFIL.servidor) && invSePuede(); }
+// (gerencia, y solo gerencia)
+// (1/1; David 09:35) DONDE SE OFRECE. En la pagina de PRUEBAS: a quien puede Inventario (con datos de ejemplo si su servidor no sabe). En la
+// pagina de INVENTARIO de gerencia: solo si el servidor dijo que el gerente de este aparato ve sueldos de alguna tienda ('sueldosTiendas',
+// que sale de la lista de David). En la tienda y en la supervision: nunca.
+function sueSePuede() {
+  if (SOLO_VER || !invSePuede()) return false;
+  if (!PERFIL.servidor) return true;
+  return SOLO_INV && Array.isArray(S.meta.sueldosTiendas) && S.meta.sueldosTiendas.length > 0;
+}
 const sueH = n => String(Math.round((Number(n) || 0) * 100) / 100);
 const sueNum = (v, u) => (u === '$' ? pesos(v) : sueH(v) + (u === '%' ? ' %' : ' h'));
 const sueVal = (v, u) => (u === '$' && Math.round(v * 100) % 100 ? Number(v).toFixed(2) : sueH(v));      // lo que se pone en una casilla
@@ -45,7 +52,12 @@ async function sueLlamar(op, cuerpo) {
 function sueError(r) {
   const e = r && r.error;
   return e === 'op' ? 'El servidor todavía no sabe de sueldos.' : e === 'red' ? 'No hubo conexión con el servidor' + (r.fallo ? ' (' + r.fallo + ')' : '') + '. No se guardó nada.' :
+    e === 'sinGerente' && r.detalle === 'sin Sueldos' ? 'El gerente de este aparato no tiene permiso para ver sueldos: pídeselo a David.' :
     e === 'sinGerente' || e === 'claveG' ? 'Este aparato no entra como gerencia: pídeselo a David.' : e === 'semana' ? 'El servidor no tiene esa semana.' :
+    e === 'ocupado' ? 'El servidor está ocupado o todavía no tiene la semana calculada. Prueba otra vez en un momento.' :
+    e === 'vendedora' ? 'El servidor no encontró a esa vendedora en esa semana, o no es de las tiendas de este gerente.' :
+    e === 'version' ? 'Otra persona de gerencia la cambió mientras tanto: ábrela otra vez. No se guardó nada.' :
+    e === 'deuda' ? 'El servidor no aceptó la compra a pagos' + (r.detalle ? ': ' + SN.txt(r.detalle, 120) : '.') :
     e === 'registrada' ? 'Esa semana ya quedó registrada en el CONTROL: no se cambia desde aquí.' : e === 'forma' ? 'El servidor no aceptó la ficha' + (r.detalle ? ': ' + SN.txt(r.detalle, 120) : '.') :
     'El servidor contestó: ' + SN.txt(e || 'nada', 40) + '.';
 }
@@ -71,7 +83,12 @@ async function sueTraer(fuerza, rehacer) {
   const sabe = D.sem[s] && D.sem[s].sabe.indexOf('actualizar') >= 0;
   const r = await sueLlamar(rehacer && sabe ? 'sueldosActualizar' : 'sueldos', { semana: s });
   D.cargando = false;
-  if (r && r.ok && Array.isArray(r.filas)) sueRecibe(s, r); else D.error = sueError(r);
+  if (r && r.ok && Array.isArray(r.filas)) sueRecibe(s, r);
+  else {
+    D.error = sueError(r);
+    // (1/1) un 'no' de permiso (ya no es gerencia, o su gerente ya no ve sueldos): lo traido antes no se sigue ensenando
+    if (r && ['sinGerente', 'claveG', 'aparato', 'pendiente', 'tienda'].indexOf(r.error) >= 0) { D.sem = {}; D.ficha = null; }
+  }
   if (D.ficha && D.semana === s && !D.error) sueFichaAlDia();
   pintarSue();
 }
@@ -257,7 +274,7 @@ function pintarSueFicha() {
   caja.appendChild(dd);
   // adelantos
   const ad = el('div', { class: 'tarjeta' }, [titulo('Adelantos de esta semana')]);
-  f.caja.adelantos.forEach(m => ad.appendChild(el('div', { class: 'dato2' }, [el('span', { text: 'De la caja · ' + (m.dia ? fechaBonita(m.dia) : '') + (m.tienda ? ' · ' + m.tienda : '') }), el('span', { text: pesos(m.monto) })])));
+  f.caja.adelantos.forEach(m => ad.appendChild(el('div', { class: 'dato2' }, [el('span', { text: ['De la caja', m.dia ? fechaBonita(m.dia) : '', m.tienda].filter(Boolean).join(' · ') }), el('span', { text: pesos(m.monto) })])));
   b.lineas.filter(l => l.tipo === 'adelanto').forEach(l => ad.appendChild(sueLinea(X, l, b.lineas, fijo, false)));
   if (!f.caja.adelantos.length && !b.lineas.some(l => l.tipo === 'adelanto')) ad.appendChild(el('div', { class: 'pie', text: 'Ninguno.' }));
   ad.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, [mas('+ Adelanto fuera de la caja', 'sueMasAdel', () => { b.lineas.push({ id: sueId('l'), tipo: 'adelanto', concepto: '', monto: '' }); pintarSueFicha(); sueFoco('adelanto'); })]));
@@ -265,7 +282,7 @@ function pintarSueFicha() {
   caja.appendChild(ad);
   // como se le paga
   const pg = el('div', { class: 'tarjeta' }, [titulo('Cómo se le paga')]);
-  f.caja.pagos.forEach(m => pg.appendChild(el('div', { class: 'dato2' }, [el('span', { text: 'Retiro de caja · ' + (m.dia ? fechaBonita(m.dia) : '') + (m.tienda ? ' · ' + m.tienda : '') }), el('span', { text: pesos(m.monto) })])));
+  f.caja.pagos.forEach(m => pg.appendChild(el('div', { class: 'dato2' }, [el('span', { text: ['Retiro de caja', m.dia ? fechaBonita(m.dia) : '', m.tienda].filter(Boolean).join(' · ') }), el('span', { text: pesos(m.monto) })])));
   b.pagos.forEach(p => pg.appendChild(sueLinea(X, p, b.pagos, fijo, true)));
   if (!f.caja.pagos.length && !b.pagos.length) pg.appendChild(el('div', { class: 'pie', text: 'Todavía no hay pagos. Lo que retire de la caja con «Pago de sueldo» aparece aquí solo.' }));
   pg.appendChild(el('div', { class: 'chips', style: 'margin-top:10px' }, Object.keys(SN.FORMAS).map(k => mas('+ ' + SN.FORMAS[k], 'sueMasPago_' + k, () => {
@@ -377,7 +394,7 @@ function sueQuitar(f) {
 async function suePagada(f) {
   const D = sueD(), X = D.ficha; if (!X || X.guardando) return;
   X.guardando = true; sueFichaVivo();
-  const r = await sueLlamar('sueldosPagada', { semana: D.semana, vendedora: f.vendedora, pagada: !f.pagado, monto: SN.cuenta(f).porPagar });
+  const r = await sueLlamar('sueldosPagada', { semana: D.semana, vendedora: f.vendedora, pagada: !f.pagado, monto: Math.max(0, SN.cuenta(f).porPagar) });      // (1/1) si ya se llevo de mas, el resto es negativo: se marca con cero
   X.guardando = false;
   if (r && r.fila) suePonFila(r.fila);
   if (r && r.ok) { aviso(f.pagado ? 'Se quitó la marca de pagada.' : 'Ficha de ' + f.vendedora + ' marcada como pagada.', 5000); sueAbrirFicha(f.vendedora); }
@@ -502,7 +519,7 @@ async function miSueldoPregunta(porque) {
   n.push(el('p', { class: 'pie', text: porque === 'pago' ? 'Acabas de anotar tu pago de sueldo. ¿Con eso ya te pagaron completa esa semana (en efectivo, por transferencia o las dos)?' : '¿Ya te la pagaron completa (en efectivo, por transferencia o las dos)?' }));
   n.push(el('div', { class: 'acciones' }, [el('button', { type: 'button', id: 'miTodaviaNo', text: 'Todavía no', onclick: cerrarHoja }),
     alTocar(el('button', { type: 'button', class: 'primario', id: 'hojaHacer', text: 'Ya me pagaron' }), async () => {
-      const r = await miLlamar('miSueldoPagado', { vendedora: m.vendedora, semana: m.semana, monto: x.porPagar });
+      const r = await miLlamar('miSueldoPagado', { vendedora: m.vendedora, semana: m.semana, monto: Math.max(0, x.porPagar) });
       if (!r || !r.ok) { enHoja(r && r.error === 'red' ? 'No hubo conexión: no se anotó. Inténtalo otra vez.' : 'El servidor no lo anotó (' + SN.txt(r && r.error, 30) + ').'); return; }
       miRecibe(m.vendedora, m.semana, Object.assign({ sabe: m.sabe }, r));
       cerrarHoja(); aviso('Anotado: ya te pagaron la semana pasada.', 5000);
