@@ -1,10 +1,10 @@
 // sw.js - guarda la pantalla en la tablet para que abra sin red.
 // El extremo (otra direccion) NO pasa por aqui: las filas y el catalogo van directo.
 'use strict';
-const VERSION = 'w4-5-aab6ea64';
+const VERSION = 'w4-5-f1434ea5';
 const PREFIJO = 'davan-venta-';      // (W4b) el sitio de la tienda lleva otro (lo cambia tools/sitio.js): cada sitio borra SOLO sus caches viejas
 const CACHE = PREFIJO + VERSION;
-const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './sueldos_n.js', './sueldos_demo.js', './sueldos.js', './modelo.js', './nucleo.js', './guarda.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
+const CASCARON = ['./', './index.html', './app.js', './hojas.js', './db.js', './inventario.js', './sueldos_n.js', './sueldos_demo.js', './sueldos.js', './resumen_n.js', './resumen_demo.js', './resumen.js', './modelo.js', './nucleo.js', './guarda.js', './jsQR.js', './manifest.webmanifest', './icono-192.png'];
 
 self.addEventListener('install', e => {
   // 'reload': cada archivo se pide a la red, sin pasar por lo que el navegador tenga guardado. Un alojamiento de verdad
