@@ -158,6 +158,10 @@
     });
     return out;
   }
+  /* (SUELDOS, 1/1) En modo lista, 'alta' y 'bajar' pueden decir de que tiendas ve los SUELDOS el gerente de este aparato ('sueldosTiendas':
+     nombres; lo escribe David en su lista). Es dato, como 'verTiendas': null = la respuesta no lo dice (se deja lo que hubiera); [] = lo
+     dice y no ve ninguna. Con eso la pagina de Inventario ensena o no su pestana Sueldos; quien entra de verdad lo decide el servidor. */
+  function sueldosTiendasDe(r) { return r && typeof r === 'object' && Array.isArray(r.sueldosTiendas) ? verTiendasDe({ verTiendas: r.sueldosTiendas }) : null; }
   function listaDe(r) {
     if (!r || typeof r !== 'object' || r.ok !== true || r.lista !== true) return null;
     return { venta: r.venta !== false, gerente: txt(r.gerente).trim() };
@@ -730,6 +734,18 @@
   }
   /* anulG (opcional): los ids de los tickets de ese dia que gerencia anulo despues (anuladasDe). Salen ANULADOS (porGerencia) y
      fuera de 'ventaNeta'; LA CAJA NO CAMBIA (ni lo esperado ni lo cobrado por forma): ese dinero se conto aquel dia. */
+  /* (David, 1/1 23:33: 'en el historial hay que agregar el numero de pz del ticket') LAS PIEZAS DE UN TICKET: la suma de las cantidades de
+     sus lineas de PRENDA, que son todas menos las del dinero (PAGO y ABONO). En un cambio cuentan la que se lleva y la que devuelve; un
+     ticket de solo abono no tiene piezas (0). Una cantidad que no sea un entero de 1 en adelante cuenta como 1 (la fila existe). */
+  function piezasDe(lineas) {
+    var n = 0;
+    (Array.isArray(lineas) ? lineas : []).forEach(function (l) {
+      if (!l || l.tipo === T.PAGO || l.tipo === T.ABONO) return;
+      var c = Math.floor(M.valor(l.cantidad));   /* valor(): tambien si la cantidad llega como texto */
+      n += c >= 1 ? c : 1;
+    });
+    return n;
+  }
   function resumen(filas, dia, marca, dispositivo, anulG) {
     var fs = delDia(filas, dia), an = anulados(filas), por = Object.create(null), orden = [];   /* (W4.2) sin herencia: por ticket */
     var ag = Object.create(null);
@@ -744,6 +760,7 @@
     orden.forEach(function (t) {
       t.lineas.sort(function (a, b) { return M.N(a.linea) - M.N(b.linea); });
       t.total = M.totalDeTicket(t.lineas);
+      t.piezas = piezasDe(t.lineas);   /* (1/1) cuantas piezas lleva: se ensena en el historial y en la hoja del ticket */
       t.etiqueta = t.deFuera ? (txt(t.lineas[0].marcaDeFuera) || 'otra') + '-' + t.nticket : txt(marca || '') + (marca ? '-' : '') + t.nticket;
       t.vendedora = t.lineas[0].vendedora;
       t.cobro = cobroDe(t.lineas);   /* (29/12) si lo cobro otra: 'venta de t.vendedora, cobro t.cobro' */
@@ -1794,7 +1811,7 @@
     puedeOperar: puedeOperar, movimientosCaja: movimientosCaja, ticketsParaAnadir: ticketsParaAnadir, anadirPideConfirmar: anadirPideConfirmar, anuladasDe: anuladasDe, sigueEnTurno: sigueEnTurno, cuentaCambio: cuentaCambio,
     pagoPide: pagoPide, letrasYCifras: letrasYCifras, mixtoSugerir: mixtoSugerir, actividad: actividad,      /* (W4.5) */
     pagoAprox: pagoAprox, colectivaHecha: colectivaHecha,      /* (22/12) */
-    verTiendasDe: verTiendasDe, sufijoTienda: sufijoTienda, tiendasParaVer: tiendasParaVer,      /* (SUP, 24/12) */
+    verTiendasDe: verTiendasDe, sueldosTiendasDe: sueldosTiendasDe, sufijoTienda: sufijoTienda, piezasDe: piezasDe, tiendasParaVer: tiendasParaVer,      /* (SUP, 24/12) */
     comisionTickets: comisionTickets,      /* (David, 24/12) */
     horasGDe: horasGDe,      /* (HG, 25/12) */
     nombreLlano: nombreLlano,
