@@ -444,6 +444,11 @@ function sueNuevaDeuda(f) {
 // Lo trae la operacion 'miSueldo' (la FILA de sueldos de esa vendedora); 'miSueldoPagado' pone la marca. Un servidor que no las conoce
 // contesta 'op': no se le pregunta mas en esta sesion y Metas sigue como antes. No se guarda en el aparato: vive en la memoria de la pagina.
 const MI_CADA_MS = 10 * 60000;
+// (1/1 23:53) EL INTERRUPTOR de esta parte en las tablets de las tiendas DE VERDAD: APAGADO. David dijo 'Si' a subir la pantalla de venta
+// «con 'Tu sueldo de la semana pasada' apagado en las tablets». Apagado no se le pregunta nada al servidor, Metas queda como antes y la
+// entrada no pregunta. En la pagina de PRUEBAS (sin servidor fijo) sigue encendida. Se enciende en otra subida, con su si.
+const MI_EN_TIENDAS = false;
+const miEncendido = () => !PERFIL.servidor || MI_EN_TIENDAS;
 // CON LOS DATOS DE EJEMPLO (pagina de PRUEBAS) la pregunta sola -al marcar la entrada o al anotar su pago- esta APAGADA hasta que se
 // enciende en ese aparato (boton en la tarjeta de Metas): asi no estorba a quien esta probando otra cosa. Con un servidor de verdad, siempre.
 const MI_LS = 'davan-misueldo-pregunta-ejemplo';
@@ -468,7 +473,7 @@ function miRecibe(v, s, r) {
 }
 // la de la vendedora elegida, de la semana pasada. Con lo traido hace menos de 10 minutos no se pide otra vez (fuerza: si).
 async function miSueldoTraer(fuerza) {
-  if (SOLO_VER || SOLO_INV || !S.vendedora || !S.cfg || S.miNo || !enRed()) return null;
+  if (!miEncendido() || SOLO_VER || SOLO_INV || !S.vendedora || !S.cfg || S.miNo || !enRed()) return null;
   const v = S.vendedora.nombre, s = lunesAnt(), de = m => !!m && m.vendedora === v && m.semana === s;
   if ((!fuerza && de(S.mi) && Date.now() - S.mi.ms < MI_CADA_MS) || S.miTrayendo) return de(S.mi) ? S.mi : null;
   S.miTrayendo = true;
@@ -482,7 +487,7 @@ async function miSueldoTraer(fuerza) {
 // lo que hay para ensenar en Metas: '' (nada: Metas como antes), 'demo' (datos de ejemplo: ademas de lo de antes) o 'servidor' (en lugar de lo de antes)
 function miSueldoHay() {
   const v = S.vendedora, m = S.mi;
-  return SOLO_VER || SOLO_INV || !v || !m || m.vendedora !== v.nombre || m.semana !== lunesAnt() ? '' : m.demo ? 'demo' : 'servidor';
+  return !miEncendido() || SOLO_VER || SOLO_INV || !v || !m || m.vendedora !== v.nombre || m.semana !== lunesAnt() ? '' : m.demo ? 'demo' : 'servidor';
 }
 const miPuedeDecir = m => !!m.fila && !m.fila.pagado && !m.fila.registrada && m.sabe.indexOf('pagado') >= 0 && SN.cuenta(m.fila).porPagar > 0;
 function miSueldoPinta(c) {
@@ -529,7 +534,7 @@ async function miSueldoPregunta(porque) {
 }
 // despues de guardar algo en la tablet: si fue SU entrada o SU pago de sueldo, se le pregunta
 function miSueldoTras(r) {
-  if (SOLO_VER || SOLO_INV || !S.vendedora || S.miNo || !r || !Array.isArray(r.filas)) return;
+  if (!miEncendido() || SOLO_VER || SOLO_INV || !S.vendedora || S.miNo || !r || !Array.isArray(r.filas)) return;
   const yo = N.nombreLlano(String(S.vendedora.nombre));
   const entrada = r.filas.some(f => f.clase === 'TURNO' && f.tipo === 'ENTRADA');
   const pago = r.filas.some(f => { if (f.clase !== 'EFECTIVO' || f.tipo !== 'Salida') return false; const c = N.claseSalida(f.notas); return c.que === 'Pago de sueldo' && N.nombreLlano(String(c.quien)) === yo; });

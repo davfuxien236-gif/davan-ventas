@@ -884,6 +884,7 @@ function pintarHoy() {
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
+      el('span', { class: 'pz', text: t.piezas ? t.piezas + ' pz' : '' }),      // (David, 1/1) las piezas del ticket, debajo de la hora y el ticket (vacio en un abono)
       el('span', { class: 'abajo' }, [cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
         SOLO_VER && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
         (t.anulado ? (t.porGerencia ? 'ANULADO POR GERENCIA · ' : 'ANULADO · ') : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + (cobroVer(t) ? ' (la cobró ' + cobroVer(t) + ')' : '') + ' ',
