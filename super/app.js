@@ -294,6 +294,14 @@ async function alResponder(r) {
     alCambiarPermisos();
   }
   // (W4.0) EL MODO LISTA: 'bajar' dice (tambien cuando contesta 'igual') si este aparato vende y quien es su gerente
+  // (SUELDOS, 1/1) de que tiendas ve los sueldos el gerente de este aparato (lo dice el servidor; sale de la lista de David): con eso la
+  // pagina de Inventario ensena o no su pestana Sueldos. Se guarda para saberlo al abrir; quien entra de verdad lo decide el servidor.
+  const st = SOLO_VER ? null : N.sueldosTiendasDe(r);
+  if (st !== null && JSON.stringify(st) !== JSON.stringify(S.meta.sueldosTiendas || [])) {
+    S.meta.sueldosTiendas = st;
+    try { await DB.metaSet({ sueldosTiendas: st }); } catch (e) {}
+    alCambiarPermisos();
+  }
   const li = N.listaDe(r);
   if (li && S.cfg && S.cfg.modo === 'lista' && (!S.meta.lista || S.meta.lista.venta !== li.venta || S.meta.lista.gerente !== li.gerente)) {
     S.meta.lista = li;
@@ -313,6 +321,7 @@ function verPestanas() {
   const v = ventaSePuede();
   document.querySelectorAll('#pestanas button').forEach(b => { const d = b.getAttribute('data-v'); ver(b, SOLO_VER ? (d === 'vHoy' || d === 'vCaja' || d === 'vMetas' || d === 'vRes') : d === 'vInv' ? invSePuede() : d === 'vSue' ? sueSePuede() : d === 'vRes' ? rvSePuede() : d === 'vCaja' && sinCaja() ? false : v); });
   $('pestanas').classList.toggle('muchas', document.querySelectorAll('#pestanas button:not(.oculto)').length >= 7);
+  document.body.classList.toggle('conSue', SOLO_INV && sueSePuede());      // (1/1) la pagina de Inventario con Sueldos: su barra, con las dos pestanas
   $('pestanas').classList.toggle('ocho', document.querySelectorAll('#pestanas button:not(.oculto)').length >= 8);      // (1/1) con el Resumen son ocho (solo en PRUEBAS, con gerencia)      // (31/12) con Sueldos son siete: en un telefono, letra mas chica      // (28/12) la tienda sin caja no tiene esa pestana
 }
 const vistaAbierta = id => { const e = $(id); return !!e && !e.classList.contains('oculto'); };      // (22/12) una vista que la pagina no trae cuenta como cerrada
@@ -321,6 +330,7 @@ function soloInventario() { if (SOLO_VER) { entrarAVer(); return; } verVista('vI
 // lo que se ve cambia con los permisos: las pestanas, las franjas y, si el aparato deja de vender (o de llevar inventario), la vista.
 // No se quita de delante una hoja abierta ni un ticket a medias: eso se mira otra vez cada minuto.
 function alCambiarPermisos() {
+  if (PERFIL.servidor && S.sue && !sueSePuede()) S.sue = null;      // (1/1) en un sitio de verdad, sin permiso de Sueldos no se guarda en memoria lo traido
   pintarFranjas(); verPestanas();
   if (!S.cfg) return;
   pintarCabecera();
@@ -874,6 +884,7 @@ function pintarHoy() {
     ul.appendChild(el('li', { class: t.anulado ? 'anulado' : '' }, [el('button', { type: 'button', onclick: () => verTicket(t.ticket) }, [
       el('span', { class: 'h', text: t.hora.slice(0, 5) + ' · ' + t.etiqueta }), el('span', { class: 'que', text: queEs(t) }),
       el('span', { class: 'm', text: pesos(t.total) }),
+      el('span', { class: 'pz', text: t.piezas ? t.piezas + ' pz' : '' }),      // (David, 1/1) las piezas del ticket, debajo de la hora y el ticket (vacio en un abono)
       el('span', { class: 'abajo' }, [cv.sin ? el('span', { class: 'sincod', text: 'SIN CÓDIGO' }) : null, descuentoVer(t) > 0 ? el('span', { class: 'condesc', text: 'DESCUENTO' }) : null,
         SOLO_VER && cv.texto ? el('span', { class: 'cods', text: cv.texto + ' · ' }) : null,
         (t.anulado ? (t.porGerencia ? 'ANULADO POR GERENCIA · ' : 'ANULADO · ') : '') + (t.pago ? M.verPago(t.pago) + ' · ' : '') + t.vendedora + (cobroVer(t) ? ' (la cobró ' + cobroVer(t) + ')' : '') + ' ',
@@ -1921,7 +1932,7 @@ window.__estado = () => ({
   modo: S.cfg ? (S.cfg.modo || '') : '', conClave: !!(S.cfg && S.cfg.clave), lista: S.meta.lista || null, enLista: enLista(), venta: ventaSePuede(), inventario: invSePuede(),
   permiso: S.permiso ? S.permiso.estado : '', espera: S.espera ? { codigo: S.espera.dispositivo, que: S.espera.que, n: S.espera.n } : null, conSecreto: N.secretoValido(_secreto),
   tiendaLista: S.tiendaLista || '', mundoMalo: S.mundoMalo || '',      // (W4.4)
-  propia: tiendaPropia(), viendoOtra: viendoOtraTienda(), verTiendas: S.meta.verTiendas || null, memoria: DB.nombre(),      // (SUP, 24/12)
+  propia: tiendaPropia(), viendoOtra: viendoOtraTienda(), verTiendas: S.meta.verTiendas || null, sueldosTiendas: S.meta.sueldosTiendas || null, memoria: DB.nombre(),      // (SUP, 24/12)
   verDia: S.verDia || '', semana: S.semana ? { lunes: S.semana.lunes, dias: Object.keys(S.semana.dias), trayendo: !!S.semana.trayendo } : null      // (22/12)
 });
 window.__filas = () => S.filas.filter(f => !f.deFuera).map(f => Object.assign({}, f));       // las de esta tablet

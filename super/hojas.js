@@ -648,7 +648,7 @@ function verTicket(id) {
   hoja('Ticket ' + t.etiqueta + ' · ' + t.hora.slice(0, 5), [
     otroDia && !SOLO_VER ? el('p', { class: 'pie', id: 'ticketOtroDia', text: 'Del ' + fechaBonita(diaVista()) + ': solo para ver.' }) : null,
     t.anulado ? el('div', { class: 'franja ambar' }, [el('span', { text: 'ANULADO: ' + (t.motivo || '') })]) : null,
-    el('div', {}, filas), el('div', { class: 'dato2 fuerte' }, [el('span', { text: 'Total' }), el('span', { text: pesos(t.total) })]),
+    el('div', {}, filas), el('div', { class: 'dato2 fuerte', id: 'ticketTotal' }, [el('span', { text: 'Total' + (t.piezas ? ' · ' + t.piezas + ' pz' : '') }), el('span', { text: pesos(t.total) })]),      // (David, 1/1) con sus piezas
     el('p', { class: 'pie', id: 'ticketDeQuien', text: (cobroVer(t) ? 'Venta de ' + t.vendedora + ' · la cobró ' + cobroVer(t) : t.vendedora) + (t.cliente.genero ? ' · ' + [t.cliente.genero, t.cliente.nacionalidad, t.cliente.edad].join(', ') : '') +
       (t.lineas.some(l => l.folio) ? ' · folio ' + t.lineas.find(l => l.folio).folio : '') + (soloVer ? '' : ' · ' + (t.pendientes ? 'por mandar' : 'mandado')) }),
     soloVer ? null : anular,      // (SUP) en la supervision un ticket solo se mira
